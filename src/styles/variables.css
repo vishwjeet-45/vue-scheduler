@@ -1,0 +1,37 @@
+/* Design tokens. Override any of them on .vsch (or via the `theme` prop). */
+.vsch {
+  --scheduler-primary: #3554d1;
+  --scheduler-primary-text: #ffffff;
+  --scheduler-secondary: #f08c3a;
+  --scheduler-background: #ffffff;
+  --scheduler-surface: #f7f8fb;
+  --scheduler-surface-alt: #eef1f6;
+  --scheduler-text: #1c2333;
+  --scheduler-muted: #667085;
+  --scheduler-border: #e3e7ee;
+  --scheduler-grid-line: #edf0f5;
+  --scheduler-today-background: #f1f5ff;
+  --scheduler-hover: rgba(53, 84, 209, 0.07);
+  --scheduler-selection: rgba(53, 84, 209, 0.14);
+  --scheduler-danger: #d92d20;
+  --scheduler-success: #12b76a;
+  --scheduler-warning: #f79009;
+  --scheduler-focus-ring: #3554d1;
+  --scheduler-now-indicator: #e5484d;
+  --scheduler-nonbusiness: rgba(16, 24, 40, 0.035);
+  --scheduler-radius: 10px;
+  --scheduler-event-radius: 6px;
+  --scheduler-event-padding: 2px 6px;
+  --scheduler-event-font-size: 12px;
+  --scheduler-event-font-weight: 500;
+  --scheduler-event-min-height: 20px;
+  --scheduler-toolbar-height: 60px;
+  --scheduler-sidebar-width: 272px;
+  --scheduler-gutter-width: 64px;
+  --scheduler-font-family:
+    ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans',
+    'Noto Sans Devanagari', sans-serif;
+  --scheduler-font-size: 14px;
+  --scheduler-shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.08);
+  --scheduler-shadow-lg: 0 20px 40px -12px rgba(16, 24, 40, 0.28);
+}

@@ -1,0 +1,28 @@
+/* Built-in dark palette. `theme="system"` switches automatically. */
+.vsch[data-vsch-theme='dark'] {
+  --scheduler-primary: #7c93ff;
+  --scheduler-primary-text: #0b1020;
+  --scheduler-secondary: #ffad66;
+  --scheduler-background: #0f1422;
+  --scheduler-surface: #151b2c;
+  --scheduler-surface-alt: #1c2438;
+  --scheduler-text: #e6e9f2;
+  --scheduler-muted: #98a2b8;
+  --scheduler-border: #262f45;
+  --scheduler-grid-line: #1d2538;
+  --scheduler-today-background: #18213a;
+  --scheduler-hover: rgba(124, 147, 255, 0.1);
+  --scheduler-selection: rgba(124, 147, 255, 0.2);
+  --scheduler-danger: #ff6b61;
+  --scheduler-success: #3ccf91;
+  --scheduler-warning: #ffb547;
+  --scheduler-focus-ring: #9fb0ff;
+  --scheduler-now-indicator: #ff6369;
+  --scheduler-nonbusiness: rgba(0, 0, 0, 0.22);
+  --scheduler-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --scheduler-shadow-lg: 0 24px 48px -12px rgba(0, 0, 0, 0.6);
+  color-scheme: dark;
+}
+.vsch[data-vsch-theme='light'] {
+  color-scheme: light;
+}

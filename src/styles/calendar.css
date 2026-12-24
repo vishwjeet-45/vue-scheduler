@@ -1,0 +1,675 @@
+/* ---------- Day grid (month / week grid / day grid) ---------- */
+.vsch-dg {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.vsch-dg__head {
+  display: grid;
+  grid-template-columns: repeat(var(--vsch-cols), minmax(0, 1fr));
+  border-bottom: 1px solid var(--scheduler-border);
+  background: var(--scheduler-surface);
+}
+.vsch-dg__head-cell {
+  padding: 8px 10px;
+  color: var(--scheduler-muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.vsch-dg__head-cell.is-today {
+  color: var(--scheduler-primary);
+}
+.vsch-dg__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+.vsch-dg__row {
+  position: relative;
+  flex: 1 0 auto;
+  min-height: max(var(--vsch-row-min, 64px), calc(30px + (var(--vsch-levels) + 1) * 24px));
+  border-bottom: 1px solid var(--scheduler-grid-line);
+}
+.vsch-dg--month .vsch-dg__row {
+  --vsch-row-min: 104px;
+}
+.vsch-dg__row:last-child {
+  border-bottom: 0;
+}
+.vsch-dg__cells {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--vsch-cols), minmax(0, 1fr));
+}
+.vsch-dg__cell {
+  position: relative;
+  min-width: 0;
+  border-inline-start: 1px solid var(--scheduler-grid-line);
+  transition: background-color 0.12s;
+}
+.vsch-dg__cell:first-child {
+  border-inline-start: 0;
+}
+.vsch-dg__cell:hover {
+  background: var(--scheduler-hover);
+}
+.vsch-dg__cell.is-other-month {
+  background: var(--scheduler-surface);
+  color: var(--scheduler-muted);
+}
+.vsch-dg__cell.is-today {
+  background: var(--scheduler-today-background);
+}
+.vsch-dg__cell.is-selected {
+  background: var(--scheduler-selection);
+}
+.vsch-dg__cell-top {
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px 6px 0;
+}
+.vsch-dg__daynum {
+  display: inline-flex;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 4px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+button.vsch-dg__daynum:hover {
+  background: var(--scheduler-surface-alt);
+}
+.vsch-dg__cell.is-today .vsch-dg__daynum {
+  background: var(--scheduler-primary);
+  color: var(--scheduler-primary-text);
+}
+.vsch-dg__events {
+  position: absolute;
+  inset: 30px 0 auto 0;
+  display: grid;
+  grid-template-columns: repeat(var(--vsch-cols), minmax(0, 1fr));
+  grid-auto-rows: 22px;
+  row-gap: 2px;
+  pointer-events: none;
+}
+.vsch-dg__events > * {
+  pointer-events: auto;
+}
+.vsch-dg__more {
+  justify-self: start;
+  margin: 0 4px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--scheduler-muted);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  max-width: calc(100% - 8px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.vsch-dg__more:hover {
+  background: var(--scheduler-surface-alt);
+  color: var(--scheduler-text);
+}
+
+/* ---------- Time grid (week / day / resources) ---------- */
+.vsch-tg {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.vsch-tg__inner {
+  min-width: calc(var(--scheduler-gutter-width) + var(--vsch-cols) * var(--vsch-col-min, 0px));
+}
+.vsch-tg--resources {
+  --vsch-col-min: 120px;
+}
+.vsch-tg__head {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  background: var(--scheduler-background);
+  border-bottom: 1px solid var(--scheduler-border);
+}
+.vsch-tg__head-row,
+.vsch-tg__allday {
+  display: flex;
+}
+.vsch-tg__gutter {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 2;
+  flex: none;
+  width: var(--scheduler-gutter-width);
+  background: var(--scheduler-background);
+}
+.vsch-tg__head-cols,
+.vsch-tg__allday-cols,
+.vsch-tg__cols {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: repeat(var(--vsch-cols), minmax(var(--vsch-col-min, 0px), 1fr));
+  min-width: 0;
+}
+.vsch-tg__head-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 8px 4px;
+  border-inline-start: 1px solid var(--scheduler-grid-line);
+  font-size: 13px;
+  text-align: center;
+}
+.vsch-tg__head-row--days .vsch-tg__head-cell {
+  border-bottom: 1px solid var(--scheduler-grid-line);
+  font-weight: 600;
+}
+.vsch-tg__head-link {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+}
+.vsch-tg__head-link:hover {
+  background: var(--scheduler-surface-alt);
+}
+.vsch-tg__weekday {
+  display: block;
+  color: var(--scheduler-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.vsch-tg__daynum {
+  display: inline-flex;
+  min-width: 30px;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 15px;
+  font-size: 17px;
+  font-weight: 600;
+}
+.vsch-tg__head-cell.is-today .vsch-tg__weekday {
+  color: var(--scheduler-primary);
+}
+.vsch-tg__head-cell.is-today .vsch-tg__daynum {
+  background: var(--scheduler-primary);
+  color: var(--scheduler-primary-text);
+}
+.vsch-tg__allday {
+  border-top: 1px solid var(--scheduler-grid-line);
+}
+.vsch-tg__allday-label {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 4px 8px;
+  color: var(--scheduler-muted);
+  font-size: 11px;
+}
+.vsch-tg__allday-cols {
+  position: relative;
+  min-height: calc(8px + max(1, var(--vsch-levels)) * 24px);
+}
+.vsch-tg__allday-cell {
+  border-inline-start: 1px solid var(--scheduler-grid-line);
+}
+.vsch-tg__allday-cell.is-today {
+  background: var(--scheduler-today-background);
+}
+.vsch-tg__allday-cell.is-selected {
+  background: var(--scheduler-selection);
+}
+.vsch-tg__allday-events {
+  position: absolute;
+  inset: 4px 0;
+  display: grid;
+  grid-template-columns: repeat(var(--vsch-cols), minmax(0, 1fr));
+  grid-auto-rows: 22px;
+  row-gap: 2px;
+  pointer-events: none;
+}
+.vsch-tg__allday-events > * {
+  pointer-events: auto;
+}
+.vsch-tg__body {
+  position: relative;
+  display: flex;
+}
+.vsch-tg__axis {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 4;
+  flex: none;
+  width: var(--scheduler-gutter-width);
+  background: var(--scheduler-background);
+}
+.vsch-tg__label {
+  position: absolute;
+  inset-inline-end: 8px;
+  transform: translateY(-50%);
+  color: var(--scheduler-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.vsch-tg__label:first-child {
+  transform: none;
+}
+.vsch-tg__cols {
+  position: relative;
+}
+.vsch-tg__col {
+  position: relative;
+  min-width: 0;
+  border-inline-start: 1px solid var(--scheduler-grid-line);
+  background-image: repeating-linear-gradient(
+    to bottom,
+    var(--scheduler-grid-line) 0,
+    var(--scheduler-grid-line) 1px,
+    transparent 1px,
+    transparent var(--vsch-slot-h)
+  );
+}
+.vsch-tg__col.is-today {
+  background-color: var(--scheduler-today-background);
+}
+.vsch-tg__col.is-unavailable,
+.vsch-tl__track.is-unavailable {
+  background-color: var(--scheduler-surface);
+  cursor: not-allowed;
+}
+.vsch-tg__nonbusiness,
+.vsch-tl__nonbusiness {
+  position: absolute;
+  inset-inline: 0;
+  background: var(--scheduler-nonbusiness);
+  pointer-events: none;
+}
+.vsch-selection {
+  position: absolute;
+  inset-inline: 2px;
+  z-index: 1;
+  border: 1px dashed var(--scheduler-primary);
+  border-radius: 6px;
+  background: var(--scheduler-selection);
+  pointer-events: none;
+}
+.vsch-selection--x {
+  inset-inline: auto;
+  top: 3px;
+  bottom: 3px;
+}
+.vsch-now {
+  position: absolute;
+  inset-inline: 0;
+  z-index: 3;
+  height: 2px;
+  background: var(--scheduler-now-indicator);
+  pointer-events: none;
+}
+.vsch-now::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: -5px;
+  top: -4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--scheduler-now-indicator);
+}
+.vsch-now--x {
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  height: auto;
+}
+.vsch-now--x::before {
+  top: -4px;
+  inset-inline-start: -4px;
+}
+
+/* ---------- List ---------- */
+.vsch-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+.vsch-list__day + .vsch-list__day {
+  border-top: 1px solid var(--scheduler-border);
+}
+.vsch-list__heading {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 8px 16px;
+  background: var(--scheduler-surface);
+  font-size: 13px;
+  font-weight: 600;
+}
+.vsch-list__heading.is-today {
+  color: var(--scheduler-primary);
+}
+.vsch-list__heading-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.vsch-list__items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vsch-list__item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--scheduler-grid-line);
+}
+.vsch-list__item:first-child {
+  border-top: 0;
+}
+.vsch-list__item:hover {
+  background: var(--scheduler-hover);
+}
+.vsch-list__time {
+  flex: none;
+  width: 140px;
+  color: var(--scheduler-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.vsch-list__swatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--scheduler-primary);
+}
+.vsch-list__event {
+  flex: 1 1 auto;
+}
+.vsch-list__location {
+  color: var(--scheduler-muted);
+  font-size: 12.5px;
+}
+
+/* ---------- Year ---------- */
+.vsch-year {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 20px 24px;
+  min-height: 0;
+  padding: 16px 20px;
+  overflow: auto;
+}
+.vsch-year__title {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.vsch-year__grid {
+  display: grid;
+  grid-template-columns: repeat(var(--vsch-cols), 1fr);
+  gap: 2px;
+}
+.vsch-year__wd {
+  color: var(--scheduler-muted);
+  font-size: 11px;
+  text-align: center;
+}
+.vsch-year__day {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 30px;
+  padding: 3px 0 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 12px;
+  cursor: pointer;
+}
+.vsch-year__day:hover {
+  background: var(--scheduler-hover);
+}
+.vsch-year__day--empty {
+  cursor: default;
+}
+.vsch-year__day.is-today > span:first-child {
+  display: inline-flex;
+  width: 20px;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
+  margin-top: -2px;
+  border-radius: 10px;
+  background: var(--scheduler-primary);
+  color: var(--scheduler-primary-text);
+}
+.vsch-year__dots {
+  display: flex;
+  gap: 2px;
+  margin-top: 2px;
+}
+.vsch-year__dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--scheduler-primary);
+}
+
+/* ---------- Timeline ---------- */
+.vsch-tl {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.vsch-tl__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.vsch-tl__head {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  display: flex;
+  border-bottom: 1px solid var(--scheduler-border);
+  background: var(--scheduler-surface);
+}
+.vsch-tl__area-head,
+.vsch-tl__area {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 4;
+  flex: none;
+  width: var(--vsch-tl-area);
+  border-inline-end: 1px solid var(--scheduler-border);
+}
+.vsch-tl__area-head {
+  display: flex;
+  align-items: center;
+  padding: 8px 12px;
+  background: var(--scheduler-surface);
+  color: var(--scheduler-muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.vsch-tl__slots {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.vsch-tl__slot {
+  flex: none;
+  min-width: 0;
+  padding: 8px 4px;
+  overflow: hidden;
+  border-inline-start: 1px solid var(--scheduler-grid-line);
+  color: var(--scheduler-muted);
+  font-size: 11.5px;
+  text-align: center;
+  white-space: nowrap;
+}
+.vsch-tl__slot.is-today {
+  color: var(--scheduler-primary);
+  font-weight: 700;
+}
+.vsch-tl__slot-link {
+  padding: 0 4px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  font-weight: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.vsch-tl__slot-link:hover {
+  background: var(--scheduler-surface-alt);
+}
+.vsch-tl__slot-sub {
+  margin-inline-end: 4px;
+  opacity: 0.75;
+}
+.vsch-tl__group {
+  position: sticky;
+  inset-inline-start: 0;
+  display: flex;
+  border-bottom: 1px solid var(--scheduler-grid-line);
+  background: var(--scheduler-surface-alt);
+}
+.vsch-tl__group-toggle {
+  position: sticky;
+  inset-inline-start: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 0;
+  background: none;
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.vsch-tl__chevron {
+  transition: transform 0.15s;
+}
+.vsch-tl__chevron.is-collapsed {
+  transform: rotate(-90deg);
+}
+.vsch-tl__count {
+  color: var(--scheduler-muted);
+  font-weight: 500;
+}
+.vsch-tl__row {
+  display: flex;
+  border-bottom: 1px solid var(--scheduler-grid-line);
+}
+.vsch-tl__area {
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  background: var(--scheduler-background);
+}
+.vsch-tl__area.is-unavailable {
+  opacity: 0.65;
+}
+.vsch-tl__track {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.vsch-tl__cell {
+  flex: none;
+  height: 100%;
+  border-inline-start: 1px solid var(--scheduler-grid-line);
+}
+.vsch-tl__cell.is-today {
+  background: var(--scheduler-today-background);
+}
+.vsch-tl__nonbusiness {
+  inset-inline: auto;
+  top: 0;
+  bottom: 0;
+}
+.vsch-tl__empty {
+  padding: 24px;
+  color: var(--scheduler-muted);
+  text-align: center;
+}
+.vsch-resource-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.vsch-resource-label__title {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vsch-weeknum {
+  margin-inline-end: auto;
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: var(--scheduler-surface-alt);
+  color: var(--scheduler-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.vsch-tg__gutter--week {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 8px;
+}
+
+/* calendar.stickyHeaderDates = false: headers scroll with the content. */
+.vsch--static-headers .vsch-tg__head,
+.vsch--static-headers .vsch-list__heading,
+.vsch--static-headers .vsch-tl__head {
+  position: relative;
+}
+
+/* Narrow month cells: dot events show their title instead of a truncated time. */
+.vsch--bp-mobile .vsch-ev--dot .vsch-event-content__time {
+  display: none;
+}

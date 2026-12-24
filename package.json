@@ -1,0 +1,88 @@
+{
+  "name": "@vishwjeet/vue-scheduler",
+  "version": "1.0.0",
+  "description": "Dependency-free, fully customizable Vue 3 scheduler / calendar component library with its own calendar engine, resource timeline and API integration.",
+  "keywords": [
+    "vue",
+    "vue3",
+    "scheduler",
+    "calendar",
+    "resource-scheduling",
+    "timeline",
+    "events",
+    "drag-and-drop"
+  ],
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    },
+    "./style.css": "./dist/style.css",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18.18"
+  },
+  "scripts": {
+    "dev": "vite --config playground/vite.config.ts",
+    "build": "npm run typecheck && vite build && npm run build:types",
+    "build:types": "vue-tsc -p tsconfig.build.json",
+    "build:playground": "vite build --config playground/vite.config.ts",
+    "preview:playground": "vite preview --config playground/vite.config.ts --port 4173 --strictPort",
+    "typecheck": "vue-tsc --noEmit -p tsconfig.json",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "verify:pack": "bash scripts/verify-pack.sh",
+    "prepublishOnly": "npm run lint && npm run test && npm run build"
+  },
+  "peerDependencies": {
+    "vue": "^3.3.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "1.61.1",
+    "@types/node": "^22.20.8",
+    "@vitejs/plugin-vue": "^6.1.2",
+    "@vue/test-utils": "^2.6.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-vue": "^10.14.0",
+    "globals": "^17.15.1",
+    "jsdom": "^31.3.0",
+    "prettier": "^3.10.3",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.77.0",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2",
+    "vue": "^3.5.48",
+    "vue-eslint-parser": "^10.5.1",
+    "vue-tsc": "^3.4.4"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vishwjeet-45/vue-scheduler.git"
+  },
+  "homepage": "https://github.com/vishwjeet-45/vue-scheduler#readme",
+  "bugs": {
+    "url": "https://github.com/vishwjeet-45/vue-scheduler/issues"
+  }
+}

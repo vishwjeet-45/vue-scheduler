@@ -1,0 +1,90 @@
+/** Every user-visible label rendered by the package. Use `{name}` for interpolation. */
+export interface SchedulerMessages {
+  today: string
+  previous: string
+  next: string
+  refresh: string
+  datePicker: string
+  search: string
+  searchPlaceholder: string
+  clearSearch: string
+  filters: string
+  clearFilters: string
+  allOption: string
+  dateFrom: string
+  dateTo: string
+  toggleSidebar: string
+  closeSidebar: string
+  views: string
+  viewNames: Record<string, string>
+  createEvent: string
+  editEvent: string
+  eventDetails: string
+  save: string
+  saving: string
+  cancel: string
+  close: string
+  delete: string
+  edit: string
+  duplicate: string
+  confirmDeleteTitle: string
+  confirmDeleteMessage: string
+  fieldTitle: string
+  fieldStart: string
+  fieldEnd: string
+  fieldAllDay: string
+  fieldDescription: string
+  fieldLocation: string
+  fieldStatus: string
+  fieldCategory: string
+  fieldResource: string
+  fieldColor: string
+  noneOption: string
+  required: string
+  endBeforeStart: string
+  /** Shown when a change would overlap an event it may not overlap. */
+  overlapNotAllowed: string
+  invalidDate: string
+  loading: string
+  errorTitle: string
+  errorGeneric: string
+  retry: string
+  noEvents: string
+  noEventsHint: string
+  legend: string
+  status: string
+  categories: string
+  resources: string
+  resourceSearchPlaceholder: string
+  allResources: string
+  unavailable: string
+  miniCalendar: string
+  previousMonth: string
+  nextMonth: string
+  allDay: string
+  moreEvents: string
+  eventAriaLabel: string
+  week: string
+  unassigned: string
+  noResources: string
+  moveEvent: string
+  validationFailed: string
+  /** Optional custom month names (12, January first). Overrides Intl names in titles. */
+  monthNames?: string[]
+  /** Optional custom day names (7, Sunday first). Overrides Intl names in column headers. */
+  dayNames?: string[]
+}
+
+export interface SchedulerLocaleDefinition {
+  /** BCP-47 code, e.g. `en-au`. */
+  code: string
+  /** Messages. Missing keys fall back to English. */
+  messages: Partial<SchedulerMessages>
+  /** Locale passed to `Intl` for dates. Defaults to `code`. */
+  intlLocale?: string
+  /** First day of week for this locale (0 = Sunday). */
+  firstDay?: number
+  /** Default clock for this locale. */
+  hour12?: boolean
+  direction?: 'ltr' | 'rtl'
+}

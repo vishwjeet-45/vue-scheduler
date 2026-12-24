@@ -1,0 +1,40 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [1.0.0] — 2026-12-24
+
+First public release.
+
+### Added
+
+- `<Scheduler>` component with its own dependency-free calendar engine (no third-party calendar library).
+- Views: `month`, `week`, `day`, `dayGridWeek`, `dayGridDay`, `listDay`, `listWeek`, `listMonth`, `listYear`,
+  `year`, `customRange`, `timelineDay`, `timelineWeek`, `timelineMonth`, `timelineCustom`, `resourceDay`,
+  `resourceWeek`, plus common aliases (`dayGridMonth`, `timeGridWeek`, …).
+- Interactions: drag & drop (mouse, pen, touch long-press), resize, range selection, date/event click and
+  double-click, keyboard activation and deletion, external drag-in (`useExternalDraggable`), overlap prevention;
+  each switchable independently.
+- Event management in controlled (`v-model:events`) and internal-state modes; built-in accessible details, form,
+  confirm and "more events" dialogs; duplicate, status change and resource assignment; metadata preservation.
+- Recurring events (weekly rules with start/end dates and overnight occurrences).
+- Backend-agnostic API layer: `SchedulerDataProvider`, `createRestDataProvider`, `createFetchClient`,
+  `createAxiosClient`; range loading, pagination, server-side filters and search, retry with backoff,
+  request cancellation and deduplication, optimistic updates with rollback, typed errors and validation errors.
+- Resource scheduling: resource columns and timeline rows, grouping, availability, per-resource working hours,
+  colours, search, selection, re-assignment, resource CRUD.
+- Filters (select, multiselect, checkbox, text, toggle, date range, custom predicates, server-side) and search.
+- Permissions: global, resolver and per-event rules.
+- Theming: light, dark and system themes, theme objects and `--scheduler-*` CSS variables.
+- i18n: English, Australian English, Hindi; custom locales; RTL; overridable labels, month and day names.
+- Timezones: `local`, `UTC` and IANA zones via `Intl`, DST-safe.
+- Responsive, container-based breakpoints; mobile drawer and bottom-sheet dialogs.
+- Typed slots for events, cells, headers, toolbar, sidebar, dialogs, form, loading, error and empty states.
+- Imperative API via template ref and `useScheduler()`.
+- Vue plugin with global defaults; ESM, CJS, type declarations and a single `style.css`.
+- Playground with 20 demos, unit/component/integration tests (Vitest) and E2E tests (Playwright).
+- Licence audit script (`scripts/license-report.mjs`) and tarball verification (`scripts/verify-pack.sh`).

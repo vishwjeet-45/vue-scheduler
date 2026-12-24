@@ -1,0 +1,1455 @@
+<script setup lang="ts">
+import {
+  computed,
+  inject,
+  onBeforeUnmount,
+  onMounted,
+  provide,
+  reactive,
+  ref,
+  useSlots,
+  watch,
+} from 'vue'
+import { createDefaultConfig } from '../core/defaults'
+import {
+  SCHEDULER_CONTEXT,
+  type DragState,
+  type SchedulerContext,
+  type SelectionState,
+} from '../core/context'
+import { GLOBAL_OPTIONS } from '../core/global'
+import { findOverlap } from '../engine/overlap'
+import { createCalendarEngine } from '../engine/engine'
+import { instantOf, dayToString, parseTimeOfDay, wallPointOf } from '../engine/days'
+import type { HitPoint } from '../engine/hitTest'
+import type { EventInstance } from '../engine/normalize'
+import { parseInstant } from '../engine/normalize'
+import { detectDateStyle, formatInstant } from '../engine/serialize'
+import { isResourceView, resolveViewName, VIEW_ALIASES, VIEW_DEFINITIONS } from '../engine/views'
+import { useSchedulerBreakpoint } from '../composables/useSchedulerBreakpoint'
+import { useSchedulerEvents } from '../composables/useSchedulerEvents'
+import { useSchedulerFilters } from '../composables/useSchedulerFilters'
+import { useSchedulerI18n } from '../composables/useSchedulerI18n'
+import { useSchedulerInteractions, type DragChange } from '../composables/useSchedulerInteractions'
+import { createPermissionChecker } from '../composables/useSchedulerPermissions'
+import { useSchedulerResources } from '../composables/useSchedulerResources'
+import { useSchedulerTheme } from '../composables/useSchedulerTheme'
+import type {
+  SchedulerApiSuccessPayload,
+  SchedulerDataProvider,
+  SchedulerValidationErrors,
+} from '../types/api'
+import type {
+  SchedulerDateClickPayload,
+  SchedulerDateInput,
+  SchedulerDateSelectPayload,
+  SchedulerDatesChangePayload,
+  SchedulerEvent,
+  SchedulerEventChangePayload,
+  SchedulerEventClickPayload,
+  SchedulerEventCreatePayload,
+  SchedulerEventDeletePayload,
+  SchedulerEventDraft,
+  SchedulerPermissionMap,
+  SchedulerViewChangePayload,
+} from '../types/events'
+import type { SchedulerFilterChangePayload, SchedulerFilterDefinition } from '../types/filters'
+import type { SchedulerMessages } from '../types/i18n'
+import type { SchedulerResource, SchedulerResourceChangePayload } from '../types/resources'
+import type {
+  SchedulerBuiltinView,
+  SchedulerCategoryDefinition,
+  SchedulerConfig,
+  SchedulerErrorPayload,
+  SchedulerExpose,
+  SchedulerPermissionResolver,
+  SchedulerResolvedConfig,
+  SchedulerStatusDefinition,
+  SchedulerViewName,
+} from '../types/scheduler'
+import type { SchedulerTheme } from '../types/theme'
+import type { SchedulerToolbarSlotProps } from '../types/slots'
+import { addMinutesToInputValue, isDateOnly, toInputValue } from '../utils/date'
+import {
+  buildColorLookups,
+  cloneEvent,
+  duplicateEvent,
+  findById,
+  getEventCategories,
+  getEventResourceIds,
+  mergeEvent,
+  resolveEventColors,
+} from '../utils/event'
+import { debounce, deepMerge, toCssLength, warn } from '../utils/helpers'
+import { validateConfig, type SchedulerConfigIssue } from '../utils/validation'
+import DayGridView from '../views/DayGridView.vue'
+import ListView from '../views/ListView.vue'
+import TimeGridView from '../views/TimeGridView.vue'
+import TimelineView from '../views/TimelineView.vue'
+import YearView from '../views/YearView.vue'
+import EventChip from '../views/EventChip.vue'
+import SchedulerDialog from './SchedulerDialog.vue'
+import SchedulerEmptyState from './SchedulerEmptyState.vue'
+import SchedulerErrorState from './SchedulerErrorState.vue'
+import SchedulerEventDetails from './SchedulerEventDetails.vue'
+import SchedulerEventModal from './SchedulerEventModal.vue'
+import SchedulerFilters from './SchedulerFilters.vue'
+import SchedulerLegend from './SchedulerLegend.vue'
+import SchedulerLoading from './SchedulerLoading.vue'
+import SchedulerMiniCalendar from './SchedulerMiniCalendar.vue'
+import SchedulerResourceList from './SchedulerResourceList.vue'
+import SchedulerSidebar from './SchedulerSidebar.vue'
+import SchedulerToolbar from './SchedulerToolbar.vue'
+
+defineOptions({ name: 'Scheduler' })
+
+const props = withDefaults(
+  defineProps<{
+    /** Controlled events. Use with `v-model:events` or update them in your handlers. */
+    events?: SchedulerEvent[]
+    /** Initial events for internal state mode (ignored when `events` is set). */
+    defaultEvents?: SchedulerEvent[]
+    /** Controlled resources. */
+    resources?: SchedulerResource[]
+    config?: SchedulerConfig
+    views?: SchedulerViewName[]
+    defaultView?: SchedulerViewName
+    /** Controlled current view (`v-model:view`). */
+    view?: SchedulerViewName
+    initialDate?: SchedulerDateInput
+    filters?: SchedulerFilterDefinition[]
+    statuses?: SchedulerStatusDefinition[]
+    categories?: SchedulerCategoryDefinition[]
+    theme?: SchedulerTheme
+    locale?: string
+    /** `local` (default), `UTC` or an IANA name such as `Australia/Sydney`. */
+    timezone?: string
+    direction?: 'ltr' | 'rtl'
+    editable?: boolean
+    selectable?: boolean
+    permissions?: Partial<SchedulerPermissionMap>
+    permissionResolver?: SchedulerPermissionResolver
+    /** Backend integration. All operations optional. */
+    dataProvider?: SchedulerDataProvider
+    messages?: Partial<SchedulerMessages>
+    /** External loading flag (e.g. while your own store loads). */
+    loading?: boolean
+    height?: string | number
+  }>(),
+  { editable: undefined, selectable: undefined, loading: false },
+)
+
+const emit = defineEmits<{
+  'update:events': [events: SchedulerEvent[]]
+  'update:resources': [resources: SchedulerResource[]]
+  'update:view': [view: SchedulerViewName]
+  'date-click': [payload: SchedulerDateClickPayload]
+  'date-select': [payload: SchedulerDateSelectPayload]
+  'event-click': [payload: SchedulerEventClickPayload]
+  'event-dblclick': [payload: SchedulerEventClickPayload]
+  'event-create': [payload: SchedulerEventCreatePayload]
+  'event-update': [payload: SchedulerEventChangePayload]
+  'event-delete': [payload: SchedulerEventDeletePayload]
+  'event-drop': [payload: SchedulerEventChangePayload]
+  'event-resize': [payload: SchedulerEventChangePayload]
+  'event-receive': [payload: SchedulerEventCreatePayload]
+  'view-change': [payload: SchedulerViewChangePayload]
+  'dates-change': [payload: SchedulerDatesChangePayload]
+  'resource-change': [payload: SchedulerResourceChangePayload]
+  'filter-change': [payload: SchedulerFilterChangePayload]
+  loading: [loading: boolean]
+  error: [payload: SchedulerErrorPayload]
+  'api-success': [payload: SchedulerApiSuccessPayload]
+  'config-issues': [issues: SchedulerConfigIssue[]]
+}>()
+
+const slots = useSlots()
+const global = inject(GLOBAL_OPTIONS, {})
+
+// ---------------------------------------------------------------------------
+// Configuration
+// ---------------------------------------------------------------------------
+const i18n = useSchedulerI18n(
+  () => props.locale ?? global.locale ?? 'en',
+  () => props.messages,
+)
+
+const config = computed<SchedulerResolvedConfig>(() => {
+  const shortcuts: SchedulerConfig = {
+    views: props.views,
+    defaultView: props.defaultView,
+    statuses: props.statuses,
+    categories: props.categories,
+    permissions: props.permissions,
+    calendar: props.height !== undefined ? { height: props.height } : undefined,
+  }
+  const merged = deepMerge(createDefaultConfig(), global.defaults, props.config, shortcuts)
+  const views = [
+    ...new Set(
+      merged.views
+        .map((v) => resolveViewName(v))
+        .filter((v): v is SchedulerBuiltinView => v !== null),
+    ),
+  ]
+  const def = resolveViewName(merged.defaultView)
+  merged.views = views.length ? views : ['week']
+  merged.defaultView = def && merged.views.includes(def) ? def : merged.views[0]!
+  merged.calendar.hour12 ??= i18n.definition.value?.hour12
+  merged.calendar.firstDay ??= i18n.definition.value?.firstDay ?? 0
+  return merged
+})
+
+// Validation (warnings are logged once per message).
+const ALL_VIEW_NAMES = new Set([...Object.keys(VIEW_DEFINITIONS), ...Object.keys(VIEW_ALIASES)])
+const reported = new Set<string>()
+const timezone = computed(() => props.timezone ?? global.timezone ?? 'local')
+watch(
+  () => [props.config, props.views, props.defaultView, props.timezone],
+  () => {
+    const requested = deepMerge(createDefaultConfig(), global.defaults, props.config, {
+      views: props.views,
+      defaultView: props.defaultView,
+    })
+    const issues = validateConfig(
+      { ...config.value, views: requested.views, defaultView: requested.defaultView },
+      { availableViews: ALL_VIEW_NAMES, timezone: timezone.value },
+    )
+    for (const issue of issues) {
+      const key = `${issue.path}:${issue.message}`
+      if (!reported.has(key)) {
+        reported.add(key)
+        warn(`${issue.path}: ${issue.message}`)
+      }
+    }
+    if (issues.length) emit('config-issues', issues)
+  },
+  { immediate: true, deep: true },
+)
+
+const rtl = computed(() => (props.direction ?? i18n.direction.value) === 'rtl')
+
+// ---------------------------------------------------------------------------
+// Engine
+// ---------------------------------------------------------------------------
+const initialView =
+  resolveViewName(props.view ?? config.value.defaultView) ?? config.value.defaultView
+const engine = createCalendarEngine({
+  view: () => resolveViewName(props.view ?? '') ?? (initialView as SchedulerBuiltinView),
+  timeZone: () => timezone.value,
+  locale: () => i18n.intlLocale.value,
+  firstDay: () => config.value.calendar.firstDay ?? 0,
+  calendar: () => config.value.calendar,
+  monthNames: () => i18n.messages.value.monthNames,
+  dayNames: () => i18n.messages.value.dayNames,
+  initialDate: props.initialDate ?? config.value.initialDate,
+})
+onBeforeUnmount(() => engine.dispose())
+const currentView = computed(() => engine.state.view)
+
+// ---------------------------------------------------------------------------
+// State: filters, events, resources
+// ---------------------------------------------------------------------------
+const filterStore = useSchedulerFilters({
+  definitions: () => props.filters ?? [],
+  searchFields: () => config.value.searchFields,
+  serverSearch: () => Boolean(config.value.api.serverSearch),
+  eventDays: (event) => {
+    const inst = engine.normalizer.one(event, {
+      zone: engine.zone.value,
+      defaultTimedMinutes: config.value.calendar.defaultEventDuration,
+    })
+    return inst ? { start: inst.startDay, end: inst.endDay } : null
+  },
+})
+
+const externalLoading = ref(false)
+const store = useSchedulerEvents({
+  controlled: () => props.events,
+  initial: () => props.defaultEvents,
+  provider: () => props.dataProvider,
+  api: () => config.value.api,
+  serverQuery: () => ({
+    filters: { ...filterStore.serverFilters.value },
+    search: config.value.api.serverSearch
+      ? filterStore.search.value.trim() || undefined
+      : undefined,
+  }),
+  onCommit: (list) => emit('update:events', list),
+  onError: (payload) => emit('error', payload),
+  onSuccess: (payload) => emit('api-success', payload),
+  onLoading: (value) => {
+    externalLoading.value = value
+    emit('loading', value)
+  },
+})
+
+const resourceStore = useSchedulerResources({
+  controlled: () => props.resources,
+  provider: () => props.dataProvider,
+  api: () => config.value.api,
+  onCommit: (list) => emit('update:resources', list),
+  onError: (payload) => emit('error', payload),
+  onSuccess: (payload) => emit('api-success', payload),
+})
+
+const visibleResources = computed(() => {
+  const ids = filterStore.selectedResourceIds.value
+  const all = resourceStore.resources.value
+  return ids.length ? all.filter((r) => ids.includes(r.id)) : all
+})
+
+const can = createPermissionChecker({
+  permissions: () => config.value.permissions,
+  interactions: () => config.value.interactions,
+  resolver: () => props.permissionResolver,
+  editable: () => props.editable,
+  selectable: () => props.selectable,
+})
+
+// ---------------------------------------------------------------------------
+// Rendering data
+// ---------------------------------------------------------------------------
+const drag = reactive<DragState>({ active: false, preview: null, selection: null })
+const filteredEvents = computed(() => filterStore.apply(store.events.value))
+const displayEvents = computed<readonly SchedulerEvent[]>(() => {
+  const p = drag.preview
+  if (!p) return filteredEvents.value
+  if (p.mode === 'external') return [...filteredEvents.value, p.event]
+  return filteredEvents.value.map((e) => (e.id === p.eventId ? p.event : e))
+})
+const instances = computed(() => engine.normalize(displayEvents.value))
+
+// Overlap prevention (interactions.preventOverlap or `overlap: false` on events).
+const overlapRulesActive = computed(
+  () =>
+    config.value.interactions.preventOverlap || store.events.value.some((e) => e.overlap === false),
+)
+function overlapAllowed(candidate: SchedulerEvent | SchedulerEventDraft): boolean {
+  if (!overlapRulesActive.value && candidate.overlap !== false) return true
+  const o = {
+    zone: engine.zone.value,
+    defaultTimedMinutes: config.value.calendar.defaultEventDuration,
+  }
+  const probe = {
+    ...candidate,
+    id: candidate.id ?? '__vsch_candidate__',
+    recurrence: undefined,
+  } as SchedulerEvent
+  const inst = engine.normalizer.one(probe, o)
+  if (!inst) return true
+  const others = engine.normalizer.normalize(
+    store.events.value,
+    inst.startDay - 1,
+    inst.endDay + 1,
+    o,
+  )
+  return !findOverlap(inst, others, { preventAll: config.value.interactions.preventOverlap })
+}
+const instanceByKey = computed(() => new Map(instances.value.map((i) => [i.key, i])))
+
+const lookups = computed(() =>
+  buildColorLookups(config.value.statuses, config.value.categories, resourceStore.resources.value),
+)
+const statusMap = computed(() => new Map(config.value.statuses.map((s) => [s.value, s])))
+
+const root = ref<HTMLElement | null>(null)
+const { breakpoint } = useSchedulerBreakpoint(root, () => config.value.responsive.breakpoints)
+const theme = useSchedulerTheme(() => props.theme)
+
+const viewComponent = computed(() => {
+  switch (engine.definition.value.layout) {
+    case 'dayGrid':
+      return DayGridView
+    case 'list':
+      return ListView
+    case 'year':
+      return YearView
+    case 'timeline':
+      return TimelineView
+    default:
+      return TimeGridView
+  }
+})
+
+function timeText(inst: EventInstance, withEnd = false): string {
+  if (inst.allDay) return ''
+  const f = engine.formatters.value
+  return withEnd || config.value.calendar.displayEventEnd
+    ? `${f.time(inst.start)} – ${f.time(inst.end)}`
+    : f.time(inst.start)
+}
+
+function ariaLabel(inst: EventInstance): string {
+  const f = engine.formatters.value
+  const time = inst.allDay
+    ? `${i18n.t('allDay')}, ${f.fullDate(inst.startDay)}`
+    : `${f.dateTime(inst.start)} – ${f.time(inst.end)}`
+  const status = statusMap.value.get(inst.event.status ?? '')?.label
+  return i18n.t('eventAriaLabel', { title: inst.event.title, time }) + (status ? `, ${status}` : '')
+}
+
+// ---------------------------------------------------------------------------
+// Dialog state
+// ---------------------------------------------------------------------------
+interface FormState {
+  mode: 'create' | 'edit'
+  draft: SchedulerEventDraft
+  original?: SchedulerEvent
+}
+const dialog = reactive({
+  details: null as SchedulerEvent | null,
+  form: null as FormState | null,
+  confirm: null as SchedulerEvent | null,
+  more: null as { day: number; instances: EventInstance[] } | null,
+  filters: false,
+  saving: false,
+  errors: null as SchedulerValidationErrors | null,
+})
+const liveMessage = ref('')
+const builtIn = computed(() => config.value.interactions.builtInDialogs)
+
+function viewInfo() {
+  return engine.getViewInfo()
+}
+function storeEvent(event: SchedulerEvent): SchedulerEvent {
+  return findById(store.events.value, event.id) ?? event
+}
+
+function openDetails(event: SchedulerEvent) {
+  if (!can('view', event)) return
+  dialog.details = storeEvent(event)
+}
+
+function defaultDraft(): SchedulerEventDraft {
+  const zone = engine.zone.value
+  const now = wallPointOf(engine.now.value, zone)
+  const day =
+    engine.state.today >= engine.state.currentStart && engine.state.today < engine.state.currentEnd
+      ? engine.state.today
+      : engine.state.currentStart
+  const minute = day === now.day ? Math.ceil((now.minute + 1) / 30) * 30 : 9 * 60
+  const start = engine.formatPoint(day, Math.min(minute, 23 * 60))
+  return {
+    title: '',
+    start: start.slice(0, 16),
+    end: addMinutesToInputValue(start.slice(0, 16), config.value.calendar.defaultEventDuration),
+    allDay: false,
+  }
+}
+
+function openCreate(defaults: Partial<SchedulerEventDraft> = {}) {
+  if (!can('create')) return
+  dialog.details = null
+  dialog.errors = null
+  dialog.form = { mode: 'create', draft: { ...defaultDraft(), ...defaults } as SchedulerEventDraft }
+}
+
+function openEdit(event: SchedulerEvent) {
+  const original = storeEvent(event)
+  if (!can('update', original)) return
+  dialog.details = null
+  dialog.errors = null
+  dialog.form = { mode: 'edit', draft: cloneEvent(original), original }
+}
+
+function closeForm() {
+  dialog.form = null
+  dialog.errors = null
+  drag.selection = null
+}
+
+/** Keep the application's date style: form values are wall-clock strings. */
+function restoreDateStyle(
+  value: SchedulerDateInput | null | undefined,
+  reference: SchedulerDateInput | null | undefined,
+) {
+  if (
+    value === null ||
+    value === undefined ||
+    value === '' ||
+    typeof value !== 'string' ||
+    isDateOnly(value)
+  )
+    return value
+  const style =
+    reference === undefined || reference === null ? 'floating' : detectDateStyle(reference)
+  if (style === 'floating') return value.length === 16 ? `${value}:00` : value
+  const instant = parseInstant(value, engine.zone.value)
+  return instant === null ? value : formatInstant(instant, engine.zone.value, style)
+}
+
+async function saveForm(draft: SchedulerEventDraft) {
+  const form = dialog.form
+  if (!form) return
+  const reference = form.original?.start ?? props.events?.[0]?.start ?? store.events.value[0]?.start
+  const prepared: SchedulerEventDraft = {
+    ...draft,
+    start: restoreDateStyle(draft.start, reference) as SchedulerDateInput,
+    end: restoreDateStyle(draft.end, form.original?.end ?? reference) ?? null,
+  }
+  const candidate = form.original ? mergeEvent(form.original, prepared as SchedulerEvent) : prepared
+  if (!overlapAllowed(candidate)) {
+    dialog.errors = { _form: [i18n.t('overlapNotAllowed')] }
+    return
+  }
+  dialog.saving = true
+  dialog.errors = null
+  try {
+    if (form.mode === 'create') {
+      const res = await store.create(prepared)
+      if (res.ok && res.event) {
+        emit('event-create', { event: res.event, source: 'form' })
+        liveMessage.value = `${res.event.title} ✓`
+        closeForm()
+      } else
+        dialog.errors = res.error?.validationErrors ?? {
+          _form: [res.error?.message ?? i18n.t('errorGeneric')],
+        }
+    } else if (form.original) {
+      const next = mergeEvent(form.original, prepared as SchedulerEvent)
+      const res = await store.update(next, form.original)
+      if (res.ok && res.event) {
+        emit('event-update', { event: res.event, oldEvent: form.original, source: 'form' })
+        liveMessage.value = `${res.event.title} ✓`
+        closeForm()
+      } else
+        dialog.errors = res.error?.validationErrors ?? {
+          _form: [res.error?.message ?? i18n.t('errorGeneric')],
+        }
+    }
+  } finally {
+    dialog.saving = false
+  }
+}
+
+function requestDelete(event: SchedulerEvent) {
+  const target = storeEvent(event)
+  if (!can('delete', target)) return
+  if (config.value.interactions.confirmDelete && builtIn.value) dialog.confirm = target
+  else void doDelete(target)
+}
+
+async function doDelete(event: SchedulerEvent): Promise<boolean> {
+  dialog.confirm = null
+  dialog.details = null
+  const res = await store.remove(event.id)
+  if (res.ok) {
+    emit('event-delete', { event })
+    liveMessage.value = `${event.title} ✕`
+  }
+  return res.ok
+}
+
+async function doDuplicate(event: SchedulerEvent): Promise<SchedulerEvent | null> {
+  const source = storeEvent(event)
+  if (!can('duplicate', source)) return null
+  dialog.details = null
+  const copy = duplicateEvent(source)
+  const { id: _omit, ...draft } = copy
+  const res = await store.create(draft)
+  if (res.ok && res.event) emit('event-create', { event: res.event, source: 'duplicate' })
+  return res.event
+}
+
+async function changeStatus(event: SchedulerEvent, status: string): Promise<SchedulerEvent | null> {
+  const old = storeEvent(event)
+  const res = await store.updateStatus(old.id, status)
+  if (res.ok && res.event) {
+    emit('event-update', { event: res.event, oldEvent: old, source: 'status' })
+    if (dialog.details?.id === old.id) dialog.details = res.event
+  }
+  return res.event
+}
+
+// ---------------------------------------------------------------------------
+// Interactions
+// ---------------------------------------------------------------------------
+const snapMinutes = computed(
+  () =>
+    parseTimeOfDay(config.value.calendar.snapDuration ?? config.value.calendar.slotDuration) || 30,
+)
+const timelineSnap = computed(() => {
+  const days = engine.range.value.activeEnd - engine.range.value.activeStart
+  if (days === 1)
+    return (
+      parseTimeOfDay(
+        config.value.calendar.snapDuration ?? config.value.calendar.timelineSlotDuration,
+      ) || 60
+    )
+  return days <= 7 ? 60 : 1440
+})
+
+function selectionPayload(sel: SelectionState): SchedulerDateSelectPayload {
+  const zone = engine.zone.value
+  const start = sel.allDay
+    ? dayToString(sel.startDay)
+    : engine.formatPoint(sel.startDay, sel.startMinute ?? 0)
+  const end = sel.allDay
+    ? dayToString(sel.endDay)
+    : engine.formatPoint(sel.endDay, sel.endMinute ?? 0)
+  return {
+    start: new Date(instantOf({ day: sel.startDay, minute: sel.startMinute ?? 0 }, zone)),
+    end: new Date(instantOf({ day: sel.endDay, minute: sel.endMinute ?? 0 }, zone)),
+    startStr: start,
+    endStr: end,
+    allDay: sel.allDay,
+    resource: sel.resourceId ? resourceStore.byId.value.get(sel.resourceId) : undefined,
+    view: viewInfo(),
+  }
+}
+
+const createOn = computed(() => config.value.interactions.createOn)
+
+async function onEventChange(change: DragChange) {
+  const original = storeEvent(change.original)
+  const payload: SchedulerEventChangePayload = {
+    event: change.next,
+    oldEvent: original,
+    source: change.mode === 'resize' ? 'resize' : 'drag',
+    delta: change.delta,
+    oldResourceId: change.oldResourceId,
+    newResourceId: change.newResourceId,
+  }
+  if (change.mode === 'resize') emit('event-resize', payload)
+  else emit('event-drop', payload)
+  const res = await store.update(change.next, original)
+  if (res.ok && res.event) emit('event-update', { ...payload, event: res.event })
+}
+
+useSchedulerInteractions({
+  root,
+  state: drag,
+  getInstance: (key) => instanceByKey.value.get(key),
+  can,
+  hitOptions: () => ({
+    snapMinutes: snapMinutes.value,
+    timelineSnapMinutes: timelineSnap.value,
+    rtl: rtl.value,
+  }),
+  mutation: () => ({
+    zone: engine.zone.value,
+    defaultTimedMinutes: config.value.calendar.defaultEventDuration,
+    minMinutes: snapMinutes.value,
+  }),
+  enabled: () => {
+    const i = config.value.interactions
+    return {
+      drag: i.dragAndDrop && props.editable !== false,
+      resize: i.resize && props.editable !== false,
+      select: i.selectRange && props.selectable !== false && can('select'),
+      dateClick: i.dateClick,
+      externalDrop: i.externalDrop,
+    }
+  },
+  onEventChange,
+  overlapAllowed,
+  onSelect(sel) {
+    const payload = selectionPayload(sel)
+    if (
+      !overlapAllowed({
+        title: '',
+        start: payload.startStr,
+        end: payload.endStr,
+        allDay: sel.allDay,
+        resourceId: sel.resourceId,
+      })
+    ) {
+      drag.selection = null
+      return
+    }
+    emit('date-select', payload)
+    if (
+      (createOn.value === 'select' || createOn.value === 'both') &&
+      builtIn.value &&
+      can('create')
+    ) {
+      openCreate({
+        start: payload.startStr.slice(0, sel.allDay ? 10 : 16),
+        end: payload.endStr.slice(0, sel.allDay ? 10 : 16),
+        allDay: sel.allDay,
+        resourceId: sel.resourceId,
+      })
+    } else drag.selection = null
+  },
+  onDateClick(hit: HitPoint, jsEvent) {
+    const zone = engine.zone.value
+    const allDay = hit.minute === null || hit.allDayRow
+    const dateStr = allDay ? dayToString(hit.day) : engine.formatPoint(hit.day, hit.minute ?? 0)
+    emit('date-click', {
+      date: new Date(instantOf({ day: hit.day, minute: hit.minute ?? 0 }, zone)),
+      dateStr,
+      allDay,
+      resource: hit.resourceId ? resourceStore.byId.value.get(hit.resourceId) : undefined,
+      view: viewInfo(),
+      jsEvent,
+    })
+    if (
+      (createOn.value === 'dateClick' || createOn.value === 'both') &&
+      builtIn.value &&
+      can('create') &&
+      !hit.disabled
+    ) {
+      const start = allDay ? dateStr : dateStr.slice(0, 16)
+      openCreate({
+        start,
+        end: allDay
+          ? undefined
+          : addMinutesToInputValue(start, config.value.calendar.defaultEventDuration),
+        allDay,
+        resourceId: hit.resourceId,
+      })
+    }
+  },
+  async onExternalDrop(draft) {
+    const res = await store.create(draft)
+    if (res.ok && res.event) {
+      emit('event-receive', { event: res.event, source: 'external' })
+      emit('event-create', { event: res.event, source: 'external' })
+    }
+  },
+})
+
+// ---------------------------------------------------------------------------
+// Context for internal views
+// ---------------------------------------------------------------------------
+const ctx: SchedulerContext = {
+  engine,
+  config,
+  i18n,
+  can,
+  slots,
+  visibleResources,
+  resourceById: resourceStore.byId,
+  drag,
+  breakpoint,
+  rtl,
+  colorsOf: (event) => resolveEventColors(event, config.value.eventStyle.colorBy, lookups.value),
+  timeText,
+  ariaLabel,
+  statusLabel: (value) => (value ? (statusMap.value.get(value)?.label ?? value) : undefined),
+  instanceByKey,
+  onEventClick(inst, jsEvent) {
+    if (!config.value.interactions.eventClick || inst.key === '__vsch_external__') return
+    const event = storeEvent(inst.event)
+    emit('event-click', { event, jsEvent, view: viewInfo() })
+    if (!builtIn.value) return
+    const action = config.value.interactions.eventClickAction
+    if (action === 'details') openDetails(event)
+    else if (action === 'edit') openEdit(event)
+  },
+  onEventDoubleClick(inst, jsEvent) {
+    if (!config.value.interactions.eventDoubleClick) return
+    const event = storeEvent(inst.event)
+    emit('event-dblclick', { event, jsEvent, view: viewInfo() })
+    if (!builtIn.value) return
+    const action = config.value.interactions.eventDoubleClickAction
+    if (action === 'edit') openEdit(event)
+    else if (action === 'details') openDetails(event)
+  },
+  onEventKeydown(inst, e) {
+    if ((e.key === 'Delete' || e.key === 'Backspace') && builtIn.value) {
+      e.preventDefault()
+      requestDelete(inst.event)
+    }
+  },
+  onMoreClick(day, list) {
+    const mode = config.value.calendar.moreLinkClick
+    if (mode === 'popover' || !resolveViewName(mode)) dialog.more = { day, instances: list }
+    else {
+      engine.setAnchor(day)
+      changeView(mode as SchedulerViewName)
+    }
+  },
+  navigateToDay(day) {
+    engine.setAnchor(day)
+    const target = (['day', 'dayGridDay', 'listDay', 'timelineDay', 'resourceDay'] as const).find(
+      (v) => config.value.views.includes(v),
+    )
+    if (target && engine.definition.value.unit !== 'day') changeView(target)
+  },
+}
+provide(SCHEDULER_CONTEXT, ctx)
+
+// ---------------------------------------------------------------------------
+// Navigation, loading and change notifications
+// ---------------------------------------------------------------------------
+function changeView(view: SchedulerViewName, date?: SchedulerDateInput) {
+  const name = resolveViewName(view)
+  if (!name) {
+    warn(`Unknown view "${view}".`)
+    return
+  }
+  engine.changeView(name, date)
+}
+
+watch(
+  () => props.view,
+  (v) => {
+    const name = v ? resolveViewName(v) : null
+    if (name && name !== engine.state.view) engine.changeView(name)
+  },
+)
+watch(currentView, (view, previous) => {
+  emit('update:view', view)
+  emit('view-change', { view: viewInfo(), previousView: previous })
+  liveMessage.value = `${i18n.viewName(view)}: ${engine.state.title}`
+})
+
+const rangeKey = computed(
+  () =>
+    `${engine.state.view}|${engine.range.value.activeStart}|${engine.range.value.activeEnd}|${timezone.value}`,
+)
+watch(
+  rangeKey,
+  () => {
+    const range = engine.getDateRange()
+    emit('dates-change', { range, view: viewInfo() })
+    void store.load(range)
+    if (config.value.api.resourcesPerRange) void resourceStore.load(range)
+    liveMessage.value = engine.state.title
+  },
+  { immediate: true },
+)
+
+onMounted(() => {
+  const provider = props.dataProvider
+  if (
+    provider?.fetchResources &&
+    config.value.api.loadResources !== false &&
+    !config.value.api.resourcesPerRange &&
+    props.resources === undefined
+  ) {
+    void resourceStore.load()
+  }
+})
+
+// Server-side filters/search: debounced refetch.
+const debouncedReload = debounce(
+  () => void store.load(engine.getDateRange()),
+  config.value.api.filterDebounce ?? 300,
+)
+onBeforeUnmount(() => debouncedReload.cancel())
+watch(
+  () =>
+    JSON.stringify([
+      filterStore.serverFilters.value,
+      config.value.api.serverSearch ? filterStore.search.value : '',
+    ]),
+  () => debouncedReload(),
+)
+watch(
+  () => [
+    JSON.stringify(filterStore.values),
+    filterStore.search.value,
+    filterStore.selectedResourceIds.value.join(),
+  ],
+  () =>
+    emit('filter-change', {
+      filters: { ...filterStore.values },
+      search: filterStore.search.value,
+      resourceIds: [...filterStore.selectedResourceIds.value],
+    }),
+)
+watch(
+  () => filterStore.selectedResourceIds.value.join(),
+  () =>
+    emit('resource-change', {
+      selectedIds: [...filterStore.selectedResourceIds.value],
+      resources: [...visibleResources.value],
+    }),
+)
+
+// ---------------------------------------------------------------------------
+// Responsive behaviour
+// ---------------------------------------------------------------------------
+const sidebarOverlay = computed(() => {
+  const on = config.value.responsive.collapseSidebarOn
+  return on === 'tablet'
+    ? breakpoint.value !== 'desktop'
+    : on === 'mobile'
+      ? breakpoint.value === 'mobile'
+      : false
+})
+const sidebarOpen = ref(!config.value.sidebar.collapsed)
+watch(
+  sidebarOverlay,
+  (overlay) => (sidebarOpen.value = overlay ? false : !config.value.sidebar.collapsed),
+  { immediate: true },
+)
+
+let viewBeforeResponsive: SchedulerBuiltinView | null = null
+watch(breakpoint, (bp) => {
+  const r = config.value.responsive
+  const target = bp === 'mobile' ? r.mobileView : bp === 'tablet' ? r.tabletView : undefined
+  const name = target ? resolveViewName(target) : null
+  if (name && name !== engine.state.view) {
+    viewBeforeResponsive ??= engine.state.view
+    engine.changeView(name)
+  } else if (!name && viewBeforeResponsive) {
+    engine.changeView(viewBeforeResponsive)
+    viewBeforeResponsive = null
+  }
+})
+
+// ---------------------------------------------------------------------------
+// Toolbar / sidebar bindings
+// ---------------------------------------------------------------------------
+const toolbarViews = computed(() =>
+  config.value.views.map((v) => ({ value: v, label: i18n.viewName(v) })),
+)
+const toolbarTitle = computed(() => {
+  const t = config.value.toolbar.title
+  if (typeof t === 'string') return t
+  if (typeof t === 'function')
+    return t({
+      view: engine.state.view,
+      range: engine.getDateRange(),
+      defaultTitle: engine.state.title,
+    })
+  return engine.state.title
+})
+const showSidebar = computed(() => config.value.sidebar.show)
+const hiddenItems = computed(() => {
+  const hidden: string[] = []
+  if (!can('create')) hidden.push('create')
+  if (!showSidebar.value) hidden.push('sidebarToggle')
+  if (!props.filters?.length && !resourceStore.resources.value.length) hidden.push('filters')
+  if (!props.dataProvider?.fetchEvents) hidden.push('refresh')
+  if (config.value.views.length < 2) hidden.push('viewSwitcher')
+  return hidden
+})
+const switcherMode = computed(() => {
+  const mode = config.value.toolbar.viewSwitcher
+  return mode === 'auto' ? (breakpoint.value === 'mobile' ? 'select' : 'buttons') : mode
+})
+const customToolbarItems = computed(() => {
+  const builtin = new Set([
+    'prev',
+    'next',
+    'today',
+    'title',
+    'datePicker',
+    'search',
+    'filters',
+    'viewSwitcher',
+    'create',
+    'sidebarToggle',
+    'refresh',
+  ])
+  const { start, center, end } = config.value.toolbar.layout
+  return [...start, ...center, ...end].filter((i) => !builtin.has(i))
+})
+const anchorDate = computed(() => dayToString(engine.state.anchor))
+const isLoading = computed(() => props.loading || externalLoading.value || store.loading.value)
+
+function toggleSidebar() {
+  sidebarOpen.value = !sidebarOpen.value
+}
+function gotoDateString(date: string) {
+  engine.gotoDate(date)
+}
+
+const toolbarSlotProps = computed<SchedulerToolbarSlotProps>(() => ({
+  title: toolbarTitle.value,
+  view: engine.state.view,
+  views: config.value.views,
+  range: engine.getDateRange(),
+  next: engine.next,
+  prev: engine.prev,
+  today: engine.today,
+  changeView: (v: SchedulerViewName) => changeView(v),
+  gotoDate: gotoDateString,
+  openCreate: () => openCreate(),
+  search: filterStore.search.value,
+  setSearch: (v: string) => (filterStore.search.value = v),
+  toggleSidebar,
+  loading: isLoading.value,
+}))
+
+const markedDates = computed(() => {
+  const set = new Set<string>()
+  const { activeStart, activeEnd } = engine.range.value
+  for (const inst of instances.value) {
+    for (
+      let d = Math.max(inst.startDay, activeStart - 42);
+      d < Math.min(inst.endDay, activeEnd + 42);
+      d++
+    )
+      set.add(dayToString(d))
+  }
+  return set
+})
+const resourceCounts = computed(() => {
+  const counts: Record<string, number> = {}
+  for (const inst of instances.value)
+    for (const id of getEventResourceIds(inst.event)) counts[id] = (counts[id] ?? 0) + 1
+  return counts
+})
+const sidebarSections = computed(() =>
+  config.value.sidebar.sections.filter((s) => {
+    if (s === 'filters') return Boolean(props.filters?.length)
+    if (s === 'resources') return resourceStore.resources.value.length > 0
+    if (s === 'legend') return config.value.statuses.length + config.value.categories.length > 0
+    return true
+  }),
+)
+const sectionTitles = computed(() => ({
+  filters: i18n.t('filters'),
+  resources: i18n.t('resources'),
+  legend: i18n.t('legend'),
+}))
+
+const isResource = computed(() => isResourceView(engine.definition.value))
+const showEmpty = computed(
+  () =>
+    config.value.showEmptyState &&
+    !isLoading.value &&
+    store.status.value !== 'error' &&
+    instances.value.length === 0 &&
+    !isResource.value &&
+    engine.definition.value.layout === 'list',
+)
+const showEmptyHint = computed(
+  () =>
+    config.value.showEmptyState &&
+    !isLoading.value &&
+    store.status.value !== 'error' &&
+    instances.value.length === 0 &&
+    !showEmpty.value,
+)
+
+// ---------------------------------------------------------------------------
+// Styles
+// ---------------------------------------------------------------------------
+const rootStyle = computed(() => {
+  const es = config.value.eventStyle
+  const style: Record<string, string> = { ...theme.style.value }
+  if (es.borderRadius) style['--scheduler-event-radius'] = es.borderRadius
+  if (es.padding) style['--scheduler-event-padding'] = es.padding
+  if (es.fontSize) style['--scheduler-event-font-size'] = es.fontSize
+  if (es.fontWeight !== undefined) style['--scheduler-event-font-weight'] = String(es.fontWeight)
+  if (es.minHeight) style['--scheduler-event-min-height'] = es.minHeight
+  style['--scheduler-sidebar-width'] = config.value.sidebar.width
+  return style
+})
+const mainStyle = computed(() => {
+  const { height, minHeight } = config.value.calendar
+  return {
+    height: height === 'auto' ? undefined : toCssLength(height),
+    minHeight: toCssLength(minHeight),
+  }
+})
+
+// ---------------------------------------------------------------------------
+// Details helpers
+// ---------------------------------------------------------------------------
+const detailsWhen = computed(() => {
+  const e = dialog.details
+  if (!e) return ''
+  const inst = engine.normalizer.one(e, {
+    zone: engine.zone.value,
+    defaultTimedMinutes: config.value.calendar.defaultEventDuration,
+  })
+  const f = engine.formatters.value
+  if (!inst) return toInputValue(e.start, Boolean(e.allDay))
+  if (inst.allDay) {
+    const last = inst.endDay - 1
+    return last > inst.startDay
+      ? f.rangeTitle(inst.startDay, inst.endDay)
+      : f.fullDate(inst.startDay)
+  }
+  const sameDay =
+    inst.startPoint.day === inst.endPoint.day ||
+    (inst.endPoint.minute === 0 && inst.endPoint.day === inst.startPoint.day + 1)
+  return sameDay
+    ? `${f.fullDate(inst.startPoint.day)} · ${f.time(inst.start)} – ${f.time(inst.end)}`
+    : `${f.dateTime(inst.start)} – ${f.dateTime(inst.end)}`
+})
+const detailsResources = computed(() =>
+  dialog.details
+    ? getEventResourceIds(dialog.details).map((id) => resourceStore.byId.value.get(id)?.title ?? id)
+    : [],
+)
+const detailsCategory = computed(() => {
+  const e = dialog.details
+  if (!e) return ''
+  return getEventCategories(e)
+    .map((c) => config.value.categories.find((d) => d.value === c)?.label ?? c)
+    .join(', ')
+})
+const moreTitle = computed(() =>
+  dialog.more ? engine.formatters.value.fullDate(dialog.more.day) : '',
+)
+
+// ---------------------------------------------------------------------------
+// Imperative API
+// ---------------------------------------------------------------------------
+const exposed: SchedulerExpose = {
+  next: () => engine.next(),
+  prev: () => engine.prev(),
+  today: () => engine.today(),
+  gotoDate: (date) => engine.gotoDate(date),
+  changeView,
+  getCurrentDate: () => engine.dayToDate(engine.state.anchor),
+  getCurrentView: () => engine.state.view,
+  getCurrentRange: () => engine.getDateRange(),
+  getEvents: () => [...store.events.value],
+  getVisibleEvents: () => [
+    ...new Map(
+      instances.value
+        .filter((i) => i.key !== '__vsch_external__')
+        .map((i) => [i.event.id, i.event]),
+    ).values(),
+  ],
+  async addEvent(event) {
+    const res = await store.create(event)
+    if (res.ok && res.event) emit('event-create', { event: res.event, source: 'api' })
+    return res.event
+  },
+  async updateEvent(event) {
+    const old = findById(store.events.value, event.id)
+    if (!old) return null
+    const next = mergeEvent(old, event)
+    const res = await store.update(next, old)
+    if (res.ok && res.event)
+      emit('event-update', { event: res.event, oldEvent: old, source: 'api' })
+    return res.event
+  },
+  async removeEvent(id) {
+    const event = findById(store.events.value, id)
+    return event ? doDelete(event) : false
+  },
+  duplicateEvent: async (id) => {
+    const event = findById(store.events.value, id)
+    return event ? doDuplicate(event) : null
+  },
+  async assignResource(eventId, resourceId) {
+    const old = findById(store.events.value, eventId)
+    if (!old) return null
+    const res = await store.assignResource(eventId, resourceId)
+    if (res.ok && res.event)
+      emit('event-update', {
+        event: res.event,
+        oldEvent: old,
+        source: 'assign',
+        newResourceId: resourceId,
+        oldResourceId: getEventResourceIds(old)[0],
+      })
+    return res.event
+  },
+  updateEventStatus: async (eventId, status) => {
+    const event = findById(store.events.value, eventId)
+    return event ? changeStatus(event, status) : null
+  },
+  refetchEvents: () => store.refetch(),
+  refetchResources: () => resourceStore.refetch(),
+  getResources: () => [...resourceStore.resources.value],
+  addResource: (resource) => resourceStore.create(resource),
+  updateResource: (patch) => {
+    const current = resourceStore.byId.value.get(patch.id)
+    return current ? resourceStore.update({ ...current, ...patch }) : Promise.resolve(false)
+  },
+  removeResource: (id) => resourceStore.remove(id),
+  setFilters: (f) => filterStore.setFilters(f),
+  setSearch: (term) => (filterStore.search.value = term),
+  clearFilters: () => filterStore.clear(),
+  openCreateDialog: (defaults) => openCreate(defaults),
+  openEditDialog: (id) => {
+    const e = findById(store.events.value, id)
+    if (e) openEdit(e)
+  },
+  openEventDetails: (id) => {
+    const e = findById(store.events.value, id)
+    if (e) openDetails(e)
+  },
+  closeDialogs: () => {
+    dialog.details = null
+    dialog.confirm = null
+    dialog.more = null
+    dialog.filters = false
+    closeForm()
+  },
+  getLoadStatus: () => store.status.value,
+  getEngine: () => engine,
+}
+defineExpose(exposed)
+</script>
+
+<template>
+  <div
+    ref="root"
+    class="vsch"
+    :class="[
+      `vsch--${theme.mode.value}`,
+      `vsch--bp-${breakpoint}`,
+      `vsch--view-${currentView}`,
+      {
+        'vsch--dragging': drag.active,
+        'vsch--rtl': rtl,
+        'vsch--static-headers': !config.calendar.stickyHeaderDates,
+      },
+    ]"
+    :data-vsch-theme="theme.mode.value"
+    :dir="rtl ? 'rtl' : 'ltr'"
+    :style="rootStyle"
+    :aria-busy="isLoading"
+  >
+    <slot name="header" v-bind="toolbarSlotProps" />
+
+    <slot name="toolbar" v-bind="toolbarSlotProps">
+      <SchedulerToolbar
+        v-if="config.toolbar.show"
+        :title="toolbarTitle"
+        :view="currentView"
+        :views="toolbarViews"
+        :date="anchorDate"
+        :search="filterStore.search.value"
+        :layout="config.toolbar.layout"
+        :buttons="config.toolbar.buttons"
+        :labels="config.toolbar.labels"
+        :icons="config.toolbar.icons"
+        :view-switcher="switcherMode"
+        :hidden-items="hiddenItems"
+        :loading="isLoading"
+        :active-filters="filterStore.activeCount.value"
+        :sidebar-open="sidebarOpen"
+        :compact="breakpoint === 'mobile'"
+        @prev="engine.prev()"
+        @next="engine.next()"
+        @today="engine.today()"
+        @change-view="changeView($event as SchedulerViewName)"
+        @goto-date="gotoDateString"
+        @update:search="filterStore.search.value = $event"
+        @create="openCreate()"
+        @toggle-sidebar="toggleSidebar"
+        @toggle-filters="dialog.filters = !dialog.filters"
+        @refresh="store.refetch()"
+      >
+        <template v-if="$slots.toolbarStart" #start
+          ><slot name="toolbarStart" v-bind="toolbarSlotProps"
+        /></template>
+        <template v-if="$slots.toolbarCenter" #center
+          ><slot name="toolbarCenter" v-bind="toolbarSlotProps"
+        /></template>
+        <template v-if="$slots.toolbarEnd" #end
+          ><slot name="toolbarEnd" v-bind="toolbarSlotProps"
+        /></template>
+        <template v-for="name in customToolbarItems" :key="name" #[`item-${name}`]>
+          <slot :name="`toolbar-item-${name}`" v-bind="toolbarSlotProps" />
+        </template>
+      </SchedulerToolbar>
+    </slot>
+
+    <div class="vsch__body" :class="`vsch__body--sidebar-${config.sidebar.position}`">
+      <SchedulerSidebar
+        v-if="showSidebar"
+        :sections="sidebarSections"
+        :section-titles="sectionTitles"
+        :position="config.sidebar.position"
+        :open="sidebarOpen"
+        :overlay="sidebarOverlay"
+        @close="sidebarOpen = false"
+      >
+        <template v-if="$slots.sidebar" #top
+          ><slot name="sidebar" v-bind="toolbarSlotProps"
+        /></template>
+        <template #section-miniCalendar>
+          <SchedulerMiniCalendar
+            :model-value="anchorDate"
+            :first-day="config.calendar.firstDay"
+            :locale="i18n.intlLocale.value"
+            :timezone="timezone"
+            :marked-dates="markedDates"
+            :range-start="dayToString(engine.state.currentStart)"
+            :range-end="dayToString(engine.state.currentEnd)"
+            @update:model-value="gotoDateString"
+          />
+        </template>
+        <template v-if="filters?.length" #section-filters>
+          <SchedulerFilters
+            :definitions="filters"
+            :model-value="filterStore.values"
+            @update:model-value="filterStore.setFilters($event)"
+            @clear="filterStore.setFilters({})"
+          />
+        </template>
+        <template v-if="resourceStore.resources.value.length" #section-resources>
+          <SchedulerResourceList
+            v-model="filterStore.selectedResourceIds.value"
+            :resources="resourceStore.resources.value"
+            :searchable="config.resources.searchable"
+            :show-avatars="config.resources.showAvatars"
+            :group-by="config.resources.groupBy"
+            :counts="resourceCounts"
+          />
+        </template>
+        <template #section-legend>
+          <SchedulerLegend :statuses="config.statuses" :categories="config.categories" />
+        </template>
+        <template
+          v-for="section in config.sidebar.sections.filter(
+            (s) => !['miniCalendar', 'filters', 'resources', 'legend'].includes(s),
+          )"
+          :key="section"
+          #[`section-${section}`]
+        >
+          <slot :name="`sidebar-section-${section}`" v-bind="toolbarSlotProps" />
+        </template>
+      </SchedulerSidebar>
+
+      <main class="vsch__main" :style="mainStyle">
+        <div v-if="store.status.value === 'error' && store.error.value" class="vsch__banner">
+          <slot name="error" :error="store.error.value" :retry="store.refetch">
+            <SchedulerErrorState :message="store.error.value.message" @retry="store.refetch()" />
+          </slot>
+        </div>
+        <component
+          :is="viewComponent"
+          :key="currentView"
+          :instances="instances"
+          class="vsch__view"
+        />
+        <div v-if="isLoading" class="vsch__overlay vsch__overlay--loading">
+          <slot name="loading"><SchedulerLoading /></slot>
+        </div>
+        <div v-else-if="showEmpty" class="vsch__overlay vsch__overlay--empty">
+          <slot name="emptyState" :view="currentView" :range="engine.getDateRange()"
+            ><SchedulerEmptyState
+          /></slot>
+        </div>
+        <div
+          v-else-if="showEmptyHint && $slots.emptyState"
+          class="vsch__overlay vsch__overlay--empty"
+        >
+          <slot name="emptyState" :view="currentView" :range="engine.getDateRange()" />
+        </div>
+      </main>
+    </div>
+
+    <template v-if="builtIn">
+      <SchedulerEventDetails
+        :open="!!dialog.details"
+        :event="dialog.details"
+        :when="detailsWhen"
+        :statuses="config.statuses"
+        :resource-names="detailsResources"
+        :category-label="detailsCategory"
+        :color="dialog.details ? ctx.colorsOf(dialog.details).backgroundColor : undefined"
+        :can-edit="!!dialog.details && can('update', dialog.details)"
+        :can-delete="!!dialog.details && can('delete', dialog.details)"
+        :can-duplicate="!!dialog.details && can('duplicate', dialog.details) && can('create')"
+        :can-change-status="
+          !!dialog.details && can('update', dialog.details) && config.statuses.length > 0
+        "
+        @close="dialog.details = null"
+        @edit="dialog.details && openEdit(dialog.details)"
+        @delete="dialog.details && requestDelete(dialog.details)"
+        @duplicate="dialog.details && doDuplicate(dialog.details)"
+        @status="dialog.details && changeStatus(dialog.details, $event)"
+      >
+        <template v-if="$slots.eventDetails" #default="detailProps"
+          ><slot name="eventDetails" v-bind="detailProps"
+        /></template>
+        <template v-if="$slots.eventActions" #actions="actionProps"
+          ><slot name="eventActions" v-bind="actionProps"
+        /></template>
+      </SchedulerEventDetails>
+
+      <slot
+        v-if="$slots.eventForm && dialog.form"
+        name="eventForm"
+        :mode="dialog.form.mode"
+        :draft="dialog.form.draft"
+        :errors="dialog.errors ?? {}"
+        :saving="dialog.saving"
+        :save="saveForm"
+        :cancel="closeForm"
+      />
+      <SchedulerEventModal
+        v-else
+        :open="!!dialog.form"
+        :mode="dialog.form?.mode ?? 'create'"
+        :draft="dialog.form?.draft ?? null"
+        :form="config.eventForm"
+        :statuses="config.statuses"
+        :categories="config.categories"
+        :resources="resourceStore.resources.value"
+        :errors="dialog.errors"
+        :saving="dialog.saving"
+        :default-duration="config.calendar.defaultEventDuration"
+        @save="saveForm"
+        @cancel="closeForm"
+      />
+
+      <SchedulerDialog
+        :open="!!dialog.confirm"
+        role="alertdialog"
+        size="sm"
+        :title="i18n.t('confirmDeleteTitle')"
+        :close-label="i18n.t('close')"
+        @close="dialog.confirm = null"
+      >
+        <p>{{ i18n.t('confirmDeleteMessage', { title: dialog.confirm?.title ?? '' }) }}</p>
+        <template #footer>
+          <span class="vsch-spacer" />
+          <button type="button" class="vsch-btn" autofocus @click="dialog.confirm = null">
+            {{ i18n.t('cancel') }}
+          </button>
+          <button
+            type="button"
+            class="vsch-btn vsch-btn--danger"
+            data-action="confirm-delete"
+            @click="dialog.confirm && doDelete(dialog.confirm)"
+          >
+            {{ i18n.t('delete') }}
+          </button>
+        </template>
+      </SchedulerDialog>
+    </template>
+
+    <SchedulerDialog
+      :open="!!dialog.more"
+      size="sm"
+      :title="moreTitle"
+      :close-label="i18n.t('close')"
+      @close="dialog.more = null"
+    >
+      <div class="vsch-more-list">
+        <EventChip
+          v-for="inst in dialog.more?.instances ?? []"
+          :key="inst.key"
+          :instance="inst"
+          variant="block"
+          layout="list"
+        />
+      </div>
+    </SchedulerDialog>
+
+    <SchedulerDialog
+      :open="dialog.filters"
+      size="sm"
+      :title="i18n.t('filters')"
+      :close-label="i18n.t('close')"
+      @close="dialog.filters = false"
+    >
+      <SchedulerFilters
+        v-if="filters?.length"
+        :definitions="filters"
+        :model-value="filterStore.values"
+        @update:model-value="filterStore.setFilters($event)"
+        @clear="filterStore.setFilters({})"
+      />
+      <SchedulerResourceList
+        v-if="resourceStore.resources.value.length"
+        v-model="filterStore.selectedResourceIds.value"
+        :resources="resourceStore.resources.value"
+        :searchable="config.resources.searchable"
+        :show-avatars="config.resources.showAvatars"
+        :group-by="config.resources.groupBy"
+        :counts="resourceCounts"
+      />
+    </SchedulerDialog>
+
+    <div class="vsch-sr-only" aria-live="polite" aria-atomic="true">{{ liveMessage }}</div>
+  </div>
+</template>

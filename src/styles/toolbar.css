@@ -1,0 +1,105 @@
+.vsch-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  min-height: var(--scheduler-toolbar-height);
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--scheduler-border);
+}
+.vsch-toolbar__section {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.vsch-toolbar__section--start {
+  flex: 1 1 auto;
+}
+.vsch-toolbar__section--center {
+  justify-content: center;
+}
+.vsch-toolbar__section--end {
+  justify-content: flex-end;
+}
+.vsch-toolbar__title {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 4px;
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+.vsch-toolbar--compact .vsch-toolbar__title {
+  font-size: 15px;
+}
+.vsch-toolbar--compact .vsch-toolbar__section--start {
+  flex-basis: 100%;
+}
+.vsch-toolbar--compact .vsch-toolbar__section--end {
+  flex: 1 1 100%;
+  justify-content: space-between;
+}
+.vsch-datepicker .vsch-input {
+  width: 150px;
+}
+.vsch-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 160px;
+}
+.vsch-search__icon {
+  position: absolute;
+  inset-inline-start: 10px;
+  color: var(--scheduler-muted);
+  pointer-events: none;
+}
+.vsch-search__input {
+  padding-inline: 32px 28px;
+}
+.vsch-search__input::-webkit-search-cancel-button {
+  display: none;
+}
+.vsch-search__clear {
+  position: absolute;
+  inset-inline-end: 6px;
+  display: inline-flex;
+  padding: 3px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--scheduler-muted);
+  cursor: pointer;
+}
+.vsch-segmented {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--scheduler-surface-alt);
+}
+.vsch-segmented__item {
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--scheduler-muted);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.vsch-segmented__item:hover {
+  color: var(--scheduler-text);
+}
+.vsch-segmented__item.is-active {
+  background: var(--scheduler-background);
+  color: var(--scheduler-text);
+  box-shadow: var(--scheduler-shadow);
+}
+.vsch-select-wrap .vsch-select {
+  width: auto;
+  min-width: 120px;
+}

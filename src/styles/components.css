@@ -1,0 +1,382 @@
+/* ---------- Dialog ---------- */
+.vsch-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.vsch-dialog__backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(10, 14, 26, 0.45);
+}
+.vsch-dialog__panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-height: calc(100vh - 32px);
+  border: 1px solid var(--scheduler-border);
+  border-radius: 14px;
+  background: var(--scheduler-background);
+  color: var(--scheduler-text);
+  box-shadow: var(--scheduler-shadow-lg);
+}
+.vsch-dialog__panel:focus {
+  outline: none;
+}
+.vsch-dialog__panel--sm {
+  max-width: 420px;
+}
+.vsch-dialog__panel--md {
+  max-width: 560px;
+}
+.vsch-dialog__panel--lg {
+  max-width: 760px;
+}
+.vsch-dialog__header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 14px 6px 20px;
+}
+.vsch-dialog__title {
+  flex: 1 1 auto;
+  margin: 0;
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+}
+.vsch-dialog__body {
+  padding: 8px 20px 18px;
+  overflow: auto;
+}
+.vsch-dialog__body > p {
+  margin: 0;
+}
+.vsch-dialog__footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--scheduler-border);
+}
+.vsch-fade-enter-active,
+.vsch-fade-leave-active {
+  transition: opacity 0.15s ease;
+}
+.vsch-fade-enter-active .vsch-dialog__panel,
+.vsch-fade-leave-active .vsch-dialog__panel {
+  transition: transform 0.15s ease;
+}
+.vsch-fade-enter-from,
+.vsch-fade-leave-to {
+  opacity: 0;
+}
+.vsch-fade-enter-from .vsch-dialog__panel {
+  transform: translateY(8px) scale(0.98);
+}
+
+/* ---------- Form ---------- */
+.vsch-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.vsch-form__row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+.vsch-form__row:empty {
+  display: none;
+}
+.vsch-field--inline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.vsch-field--inline .vsch-label {
+  margin: 0;
+}
+.vsch-field__error {
+  margin: 4px 0 0;
+  color: var(--scheduler-danger);
+  font-size: 12px;
+}
+.vsch-form__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+/* ---------- Details ---------- */
+.vsch-details {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+}
+.vsch-details__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.vsch-details__row dt {
+  display: flex;
+  flex: none;
+  width: 20px;
+  justify-content: center;
+  color: var(--scheduler-muted);
+}
+.vsch-details__row dd {
+  margin: 0;
+  min-width: 0;
+}
+.vsch-details__row--block dd {
+  padding-inline-start: 32px;
+}
+.vsch-details__desc {
+  color: var(--scheduler-muted);
+  white-space: pre-wrap;
+}
+.vsch-more-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.vsch-more-list .vsch-ev {
+  margin: 0;
+  min-height: 26px;
+}
+
+/* ---------- Sidebar ---------- */
+.vsch-sidebar {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  width: var(--scheduler-sidebar-width);
+  padding: 12px;
+  overflow-y: auto;
+  border-inline-end: 1px solid var(--scheduler-border);
+  background: var(--scheduler-surface);
+}
+.vsch-sidebar--right {
+  border-inline-end: 0;
+  border-inline-start: 1px solid var(--scheduler-border);
+}
+.vsch-sidebar--overlay {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  inset-inline-start: 0;
+  z-index: 40;
+  box-shadow: var(--scheduler-shadow-lg);
+}
+.vsch-sidebar--overlay.vsch-sidebar--right {
+  inset-inline-start: auto;
+  inset-inline-end: 0;
+}
+.vsch-sidebar-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 39;
+  background: rgba(10, 14, 26, 0.3);
+}
+.vsch-sidebar__close {
+  display: flex;
+  justify-content: flex-end;
+}
+.vsch-sidebar__section {
+  padding: 10px 4px;
+}
+.vsch-sidebar__section + .vsch-sidebar__section {
+  border-top: 1px solid var(--scheduler-border);
+}
+.vsch-sidebar__title {
+  margin: 0 0 8px;
+  color: var(--scheduler-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+/* ---------- Mini calendar ---------- */
+.vsch-mini__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+.vsch-mini__title {
+  font-size: 13.5px;
+  font-weight: 650;
+}
+.vsch-mini__grid {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.vsch-mini__grid th {
+  padding: 4px 0;
+  color: var(--scheduler-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.vsch-mini__grid td {
+  padding: 1px;
+  text-align: center;
+}
+.vsch-mini__day {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  max-width: 100%;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.vsch-mini__day:hover {
+  background: var(--scheduler-hover);
+}
+.vsch-mini__day.is-outside {
+  color: var(--scheduler-muted);
+  opacity: 0.6;
+}
+.vsch-mini__day.is-in-range {
+  background: var(--scheduler-selection);
+  border-radius: 8px;
+}
+.vsch-mini__day.is-today {
+  color: var(--scheduler-primary);
+  font-weight: 700;
+}
+.vsch-mini__day.is-selected {
+  background: var(--scheduler-primary);
+  color: var(--scheduler-primary-text);
+  border-radius: 50%;
+}
+.vsch-mini__day.has-events::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 3px;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.6;
+}
+
+/* ---------- Filters / resources / legend ---------- */
+.vsch-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.vsch-filters__range {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.vsch-filters__range label {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.vsch-filters__clear {
+  align-self: flex-start;
+}
+.vsch-dialog .vsch-resources {
+  margin-top: 16px;
+}
+.vsch-resources {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.vsch-resources > .vsch-input {
+  margin-bottom: 6px;
+}
+.vsch-resources__group-name {
+  margin: 8px 0 2px;
+  color: var(--scheduler-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.vsch-resources__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vsch-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.vsch-legend ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vsch-legend__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+/* ---------- Responsive ---------- */
+.vsch--bp-mobile {
+  --scheduler-gutter-width: 48px;
+  --scheduler-event-font-size: 11px;
+}
+.vsch--bp-mobile .vsch-toolbar {
+  padding: 8px 10px;
+}
+.vsch--bp-mobile .vsch-search {
+  flex: 1 1 140px;
+}
+.vsch--bp-mobile .vsch-datepicker {
+  display: none;
+}
+.vsch--bp-mobile .vsch-dg--month .vsch-dg__row {
+  --vsch-row-min: 72px;
+}
+.vsch--bp-mobile .vsch-dg__head-cell {
+  padding: 6px 2px;
+  text-align: center;
+  font-size: 11px;
+}
+.vsch--bp-mobile .vsch-dg__cell-top {
+  justify-content: center;
+}
+.vsch--bp-mobile .vsch-list__time {
+  width: 96px;
+}
+.vsch--bp-mobile .vsch-dialog {
+  align-items: flex-end;
+  padding: 0;
+}
+.vsch--bp-mobile .vsch-dialog__panel {
+  max-width: none;
+  max-height: 92vh;
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+.vsch--bp-mobile .vsch-tl {
+  --vsch-tl-area: 130px !important;
+}
