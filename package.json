@@ -1,6 +1,6 @@
 {
   "name": "@vishwjeet/vue-scheduler",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Dependency-free, fully customizable Vue 3 scheduler / calendar component library with its own calendar engine, resource timeline and API integration.",
   "keywords": [
     "vue",
@@ -76,6 +76,10 @@
     "vue": "^3.5.48",
     "vue-eslint-parser": "^10.5.1",
     "vue-tsc": "^3.4.4"
+  },
+  "author": {
+    "name": "Vishwjeet",
+    "url": "https://www.vishwjeet.in/"
   },
   "repository": {
     "type": "git",

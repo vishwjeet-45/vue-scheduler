@@ -160,6 +160,10 @@ npm run verify:pack    # npm pack → install into a fresh Vue app → build →
 node scripts/license-report.mjs
 ```
 
+## Author
+
+Built by [Vishwjeet](https://www.vishwjeet.in/).
+
 ## License
 
 [MIT](LICENSE). The package has no runtime dependencies; see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)
