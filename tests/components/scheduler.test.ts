@@ -362,3 +362,114 @@ describe('resource API', () => {
     w.unmount()
   })
 })
+
+describe('1.1 additions', () => {
+  const workers = [
+    { id: 'w1', title: 'Asha', note: 'Prefers mornings' },
+    { id: 'w2', title: 'Ben' },
+  ]
+  const shift: SchedulerEvent[] = [
+    {
+      id: 's1',
+      title: 'Shift',
+      start: '2026-12-21T09:00:00',
+      end: '2026-12-21T11:00:00',
+      resourceId: 'w1',
+    },
+    {
+      id: 's2',
+      title: 'Other',
+      start: '2026-12-22T09:00:00',
+      end: '2026-12-22T11:00:00',
+      resourceId: 'w2',
+    },
+  ]
+
+  it('renders a custom eventForm slot inside a modal dialog', async () => {
+    const w = mountScheduler(
+      { defaultEvents: events() },
+      { eventForm: '<form data-testid="custom-form">mine</form>' },
+    )
+    expect(document.querySelector('[data-testid="custom-form"]')).toBeNull()
+    await w.find('[data-action="create"]').trigger('click')
+    const form = document.querySelector('[data-testid="custom-form"]')!
+    expect(form).not.toBeNull()
+    expect(form.closest('[role="dialog"]')).not.toBeNull()
+    expect(form.closest('.vsch-dialog__panel')!.textContent).toContain('New event')
+    w.unmount()
+  })
+
+  it('filters rows with the resourceSelect toolbar item', async () => {
+    const w = mountScheduler({
+      defaultEvents: shift,
+      resources: workers,
+      views: ['timelineWeek'],
+      defaultView: 'timelineWeek',
+      config: { toolbar: { layout: { start: ['title'], center: [], end: ['resourceSelect'] } } },
+    })
+    await flushPromises()
+    const select = w.find('[data-action="resource-select"]')
+    expect(select.findAll('option').map((o) => o.text())).toEqual(['All resources', 'Asha', 'Ben'])
+    expect(w.findAll('.vsch-tl__row').length).toBe(2)
+    await select.setValue('w2')
+    expect(w.findAll('.vsch-tl__row').length).toBe(1)
+    expect(w.emitted('resource-change')!.at(-1)![0]).toMatchObject({ selectedIds: ['w2'] })
+    await select.setValue('')
+    expect(w.findAll('.vsch-tl__row').length).toBe(2)
+    w.unmount()
+  })
+
+  it('hides resourceSelect when there are no resources', () => {
+    const w = mountScheduler({
+      config: { toolbar: { layout: { start: ['title'], center: [], end: ['resourceSelect'] } } },
+    })
+    expect(w.find('[data-action="resource-select"]').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('shows row notes on hover and edits them through the note dialog', async () => {
+    const w = mountScheduler({
+      defaultEvents: shift,
+      resources: workers,
+      views: ['timelineWeek'],
+      defaultView: 'timelineWeek',
+      config: { resources: { notes: true } },
+    })
+    await flushPromises()
+    const rows = w.findAll('.vsch-tl__row')
+    expect(rows[0]!.find('.vsch-note__tip').text()).toBe('Prefers mornings')
+    expect(rows[0]!.find('.vsch-resource-label__note').text()).toBe('Prefers mornings')
+    expect(rows[1]!.find('.vsch-note__tip').exists()).toBe(false)
+
+    await rows[1]!.find('.vsch-note__btn').trigger('click')
+    const textarea = document.querySelector<HTMLTextAreaElement>('#vsch-note-text')!
+    textarea.value = 'Off Fridays'
+    textarea.dispatchEvent(new Event('input'))
+    await nextTick()
+    document.querySelector<HTMLButtonElement>('[data-action="save-note"]')!.click()
+    await flushPromises()
+
+    expect(w.emitted('resource-note-change')![0]![0]).toMatchObject({
+      note: 'Off Fridays',
+      oldNote: '',
+      resource: { id: 'w2', note: 'Off Fridays' },
+    })
+    const updated = w.emitted('update:resources')!.at(-1)![0] as Array<{
+      id: string
+      note?: string
+    }>
+    expect(updated.find((r) => r.id === 'w2')!.note).toBe('Off Fridays')
+    w.unmount()
+  })
+
+  it('renders no note buttons unless resources.notes is on', async () => {
+    const w = mountScheduler({
+      resources: workers,
+      views: ['timelineWeek'],
+      defaultView: 'timelineWeek',
+    })
+    await flushPromises()
+    expect(w.find('.vsch-note').exists()).toBe(false)
+    w.unmount()
+  })
+})

@@ -20,6 +20,7 @@ Listen with `@event-name`. Payloads are plain package types — no internal engi
 | `view-change` | `SchedulerViewChangePayload` | View changed |
 | `dates-change` | `SchedulerDatesChangePayload` | Visible range changed (navigation, view, timezone) |
 | `resource-change` | `SchedulerResourceChangePayload` | Resource selection changed |
+| `resource-note-change` | `SchedulerResourceNoteChangePayload` (`{ resource, note, oldNote }`) | A row note was written or cleared (`resources.notes`) |
 | `filter-change` | `SchedulerFilterChangePayload` | Filters, search or resource selection changed |
 | `loading` | `boolean` | Data-provider loading started / finished |
 | `error` | `{ error: SchedulerApiError, operation: string }` | Any provider operation failed |

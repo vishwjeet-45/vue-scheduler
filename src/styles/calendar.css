@@ -673,3 +673,101 @@ button.vsch-dg__daynum:hover {
 .vsch--bp-mobile .vsch-ev--dot .vsch-event-content__time {
   display: none;
 }
+
+/* ---------- Resource notes (resources.notes) ---------- */
+.vsch-resource-label__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.vsch-resource-label__note {
+  overflow: hidden;
+  color: var(--scheduler-muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vsch-tl__area:hover,
+.vsch-tl__area:focus-within {
+  z-index: 6;
+}
+.vsch-note {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  margin-inline-start: auto;
+}
+.vsch-note__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--scheduler-muted);
+  opacity: 0.55;
+  cursor: pointer;
+}
+.vsch-note.has-note .vsch-note__btn {
+  color: var(--scheduler-primary);
+  opacity: 1;
+}
+.vsch-note__btn:hover,
+.vsch-note__btn:focus-visible {
+  background: var(--scheduler-surface);
+  opacity: 1;
+}
+.vsch-note__tip {
+  position: absolute;
+  inset-inline-start: calc(100% + 6px);
+  top: 50%;
+  z-index: 20;
+  width: max-content;
+  max-width: 260px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: var(--scheduler-text);
+  color: var(--scheduler-background);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.35;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  box-shadow: var(--scheduler-shadow-lg);
+  transform: translateY(-50%);
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s;
+}
+.vsch-note:hover .vsch-note__tip,
+.vsch-note__btn:focus-visible + .vsch-note__tip {
+  visibility: visible;
+  opacity: 1;
+}
+.vsch-note-form textarea {
+  width: 100%;
+  min-height: 120px;
+  resize: vertical;
+}
+.vsch-note-form__count {
+  margin-top: 4px;
+  color: var(--scheduler-muted);
+  font-size: 11px;
+  text-align: end;
+}
+.vsch-note--below .vsch-note__tip {
+  inset-inline-start: auto;
+  inset-inline-end: 0;
+  top: calc(100% + 6px);
+  transform: none;
+}
+.vsch-tg__head-cell.is-resource {
+  position: relative;
+}
+.vsch-tg__head-cell.is-resource .vsch-note {
+  margin-inline-start: 4px;
+}

@@ -55,7 +55,11 @@ import type {
 } from '../types/events'
 import type { SchedulerFilterChangePayload, SchedulerFilterDefinition } from '../types/filters'
 import type { SchedulerMessages } from '../types/i18n'
-import type { SchedulerResource, SchedulerResourceChangePayload } from '../types/resources'
+import type {
+  SchedulerResource,
+  SchedulerResourceChangePayload,
+  SchedulerResourceNoteChangePayload,
+} from '../types/resources'
 import type {
   SchedulerBuiltinView,
   SchedulerCategoryDefinition,
@@ -156,6 +160,7 @@ const emit = defineEmits<{
   'view-change': [payload: SchedulerViewChangePayload]
   'dates-change': [payload: SchedulerDatesChangePayload]
   'resource-change': [payload: SchedulerResourceChangePayload]
+  'resource-note-change': [payload: SchedulerResourceNoteChangePayload]
   'filter-change': [payload: SchedulerFilterChangePayload]
   loading: [loading: boolean]
   error: [payload: SchedulerErrorPayload]
@@ -402,6 +407,7 @@ const dialog = reactive({
   confirm: null as SchedulerEvent | null,
   more: null as { day: number; instances: EventInstance[] } | null,
   filters: false,
+  note: null as { resource: SchedulerResource; text: string } | null,
   saving: false,
   errors: null as SchedulerValidationErrors | null,
 })
@@ -450,6 +456,32 @@ function openEdit(event: SchedulerEvent) {
   dialog.details = null
   dialog.errors = null
   dialog.form = { mode: 'edit', draft: cloneEvent(original), original }
+}
+
+function openResourceNote(resource: SchedulerResource) {
+  dialog.note = { resource, text: resource.note ?? '' }
+}
+async function saveResourceNote() {
+  const current = dialog.note
+  if (!current) return
+  const note = current.text.trim()
+  const oldNote = current.resource.note ?? ''
+  dialog.note = null
+  if (note === oldNote.trim()) return
+  const latest = resourceStore.byId.value.get(current.resource.id) ?? current.resource
+  const resource = { ...latest, note }
+  await resourceStore.update(resource)
+  emit('resource-note-change', { resource, note, oldNote })
+}
+
+/** Toolbar `resourceSelect`: one resource, or '' for all. */
+const selectedResource = computed(() =>
+  filterStore.selectedResourceIds.value.length === 1
+    ? filterStore.selectedResourceIds.value[0]!
+    : '',
+)
+function selectResource(id: string) {
+  filterStore.selectedResourceIds.value = id ? [id] : []
 }
 
 function closeForm() {
@@ -760,6 +792,7 @@ const ctx: SchedulerContext = {
       changeView(mode as SchedulerViewName)
     }
   },
+  openResourceNote,
   navigateToDay(day) {
     engine.setAnchor(day)
     const target = (['day', 'dayGridDay', 'listDay', 'timelineDay', 'resourceDay'] as const).find(
@@ -916,6 +949,7 @@ const hiddenItems = computed(() => {
   if (!props.filters?.length && !resourceStore.resources.value.length) hidden.push('filters')
   if (!props.dataProvider?.fetchEvents) hidden.push('refresh')
   if (config.value.views.length < 2) hidden.push('viewSwitcher')
+  if (!resourceStore.resources.value.length) hidden.push('resourceSelect')
   return hidden
 })
 const switcherMode = computed(() => {
@@ -1214,6 +1248,9 @@ defineExpose(exposed)
         :active-filters="filterStore.activeCount.value"
         :sidebar-open="sidebarOpen"
         :compact="breakpoint === 'mobile'"
+        :resources="resourceStore.resources.value"
+        :selected-resource="selectedResource"
+        @select-resource="selectResource"
         @prev="engine.prev()"
         @next="engine.next()"
         @today="engine.today()"
@@ -1355,16 +1392,25 @@ defineExpose(exposed)
         /></template>
       </SchedulerEventDetails>
 
-      <slot
-        v-if="$slots.eventForm && dialog.form"
-        name="eventForm"
-        :mode="dialog.form.mode"
-        :draft="dialog.form.draft"
-        :errors="dialog.errors ?? {}"
-        :saving="dialog.saving"
-        :save="saveForm"
-        :cancel="closeForm"
-      />
+      <SchedulerDialog
+        v-if="$slots.eventForm"
+        :open="!!dialog.form"
+        :title="dialog.form?.mode === 'edit' ? i18n.t('editEvent') : i18n.t('createEvent')"
+        :close-label="i18n.t('close')"
+        :dismissible="false"
+        @close="closeForm"
+      >
+        <slot
+          v-if="dialog.form"
+          name="eventForm"
+          :mode="dialog.form.mode"
+          :draft="dialog.form.draft"
+          :errors="dialog.errors ?? {}"
+          :saving="dialog.saving"
+          :save="saveForm"
+          :cancel="closeForm"
+        />
+      </SchedulerDialog>
       <SchedulerEventModal
         v-else
         :open="!!dialog.form"
@@ -1406,6 +1452,43 @@ defineExpose(exposed)
         </template>
       </SchedulerDialog>
     </template>
+
+    <SchedulerDialog
+      :open="!!dialog.note"
+      size="sm"
+      :title="dialog.note ? i18n.t('editNote', { title: dialog.note.resource.title }) : ''"
+      :close-label="i18n.t('close')"
+      @close="dialog.note = null"
+    >
+      <form v-if="dialog.note" class="vsch-note-form" @submit.prevent="saveResourceNote">
+        <label class="vsch-sr-only" for="vsch-note-text">{{ i18n.t('note') }}</label>
+        <textarea
+          id="vsch-note-text"
+          v-model="dialog.note.text"
+          class="vsch-input"
+          maxlength="1000"
+          autofocus
+          :placeholder="i18n.t('notePlaceholder')"
+          @keydown.ctrl.enter.prevent="saveResourceNote"
+          @keydown.meta.enter.prevent="saveResourceNote"
+        />
+        <div class="vsch-note-form__count">{{ dialog.note.text.length }}/1000</div>
+      </form>
+      <template #footer>
+        <span class="vsch-spacer" />
+        <button type="button" class="vsch-btn" @click="dialog.note = null">
+          {{ i18n.t('cancel') }}
+        </button>
+        <button
+          type="button"
+          class="vsch-btn vsch-btn--primary"
+          data-action="save-note"
+          @click="saveResourceNote"
+        >
+          {{ i18n.t('save') }}
+        </button>
+      </template>
+    </SchedulerDialog>
 
     <SchedulerDialog
       :open="!!dialog.more"

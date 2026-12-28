@@ -58,6 +58,8 @@ export interface SchedulerContext {
   onEventKeydown(instance: EventInstance, jsEvent: KeyboardEvent): void
   onMoreClick(day: number, instances: EventInstance[], anchor: HTMLElement): void
   navigateToDay(day: number): void
+  /** Open the note dialog of a resource row / column (`resources.notes`). */
+  openResourceNote(resource: SchedulerResource): void
 }
 
 export const SCHEDULER_CONTEXT: InjectionKey<SchedulerContext> = Symbol('vue-scheduler')

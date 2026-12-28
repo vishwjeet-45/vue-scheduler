@@ -62,6 +62,8 @@ resource appear in an **Unassigned** row, and resource columns stay sticky while
 | Availability | `available: false` — rendered disabled; drops and selection there are refused |
 | Working hours | `businessHours` per resource — shaded outside working hours in resource views |
 | Colours | `color` + `eventStyle.colorBy: 'resource'` |
+| Pick one resource | toolbar item `resourceSelect` (`toolbar.layout.end: ['resourceSelect', …]`) |
+| Row notes | `resources.notes: true` — note button per row / column, hover shows `resource.note`; use `v-model:resources` or `@resource-note-change` to keep/persist it |
 | Re-assignment | drag between rows/columns → `event-drop` with `oldResourceId` / `newResourceId`; data provider `assignResource` |
 | Imperative | `assignResource(eventId, resourceId)`, `getResources()`, `addResource()`, `updateResource()`, `removeResource()`, `refetchResources()` |
 

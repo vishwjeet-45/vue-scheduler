@@ -9,6 +9,7 @@ import type { SchedulerResource } from '../types/resources'
 import { getEventResourceIds } from '../utils/event'
 import { getPath } from '../utils/helpers'
 import EventChip from './EventChip.vue'
+import SchedulerResourceNote from '../components/SchedulerResourceNote.vue'
 
 const props = defineProps<{ instances: readonly EventInstance[] }>()
 const ctx = useSchedulerContext()
@@ -260,11 +261,22 @@ function toggle(name: string) {
                       >{{ row.title.charAt(0) }}</span
                     >
                   </template>
-                  <span class="vsch-resource-label__title">{{ row.title }}</span>
+                  <span class="vsch-resource-label__text">
+                    <span class="vsch-resource-label__title">{{ row.title }}</span>
+                    <span
+                      v-if="resCfg.notes && row.resource?.note"
+                      class="vsch-resource-label__note"
+                      >{{ row.resource.note }}</span
+                    >
+                  </span>
                   <span v-if="row.resource?.available === false" class="vsch-badge">{{
                     ctx.i18n.t('unavailable')
                   }}</span>
                 </span>
+                <SchedulerResourceNote
+                  v-if="resCfg.notes && row.resource"
+                  :resource="row.resource"
+                />
               </div>
               <div
                 class="vsch-tl__track"

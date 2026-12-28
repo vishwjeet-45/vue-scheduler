@@ -81,6 +81,7 @@ export type SchedulerBuiltinToolbarItem =
   | 'create'
   | 'sidebarToggle'
   | 'refresh'
+  | 'resourceSelect'
 
 /** Built-in item or the name of a custom item rendered via the `toolbar-item-<name>` slot. */
 export type SchedulerToolbarItem = SchedulerBuiltinToolbarItem | (string & {})
@@ -285,6 +286,8 @@ export interface SchedulerResourceConfig {
   areaHeaderText?: string
   /** Width of the resource column in timeline views. */
   areaWidth: string
+  /** Let users write a note on each resource row / column (shown on hover). Default `false`. */
+  notes: boolean
 }
 
 export type SchedulerBreakpoint = 'mobile' | 'tablet' | 'desktop'

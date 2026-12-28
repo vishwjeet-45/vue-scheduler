@@ -17,7 +17,7 @@ All slot props are typed (`Scheduler*SlotProps` types are exported).
 | `sidebar-section-<name>` | `SchedulerToolbarSlotProps` | Custom section referenced in `sidebar.sections` |
 | `eventDetails` | `SchedulerEventDetailsSlotProps` | Body of the details dialog |
 | `eventActions` | `SchedulerEventActionsSlotProps` | Footer buttons of the details dialog |
-| `eventForm` | `SchedulerEventFormSlotProps` | The whole create / edit form |
+| `eventForm` | `SchedulerEventFormSlotProps` | The whole create / edit form (rendered inside the built-in modal dialog) |
 | `loading` | — | Loading overlay |
 | `error` | `{ error: SchedulerApiError, retry }` | Error banner |
 | `emptyState` | `{ view, range }` | Overlay when there are no events |

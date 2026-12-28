@@ -103,6 +103,7 @@ export function createDefaultConfig(): SchedulerResolvedConfig {
       showAvatars: true,
       searchable: true,
       areaWidth: '220px',
+      notes: false,
     },
     api: {
       optimistic: true,

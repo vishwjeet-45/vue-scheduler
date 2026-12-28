@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] — 2026-12-28
+
+### Added
+
+- `resources.notes` option: a note button on every timeline row and resource column. Click to write a free-text
+  note (`SchedulerResource.note`), hover or focus to read it; the note also shows under the row title. Emits
+  `resource-note-change` (`{ resource, note, oldNote }`) and `update:resources`.
+- `resourceSelect` toolbar item: dropdown to show all resources or a single one (kept in sync with the sidebar
+  resource list).
+
+### Fixed
+
+- A custom `eventForm` slot now opens inside the modal dialog instead of rendering below the calendar.
+- Button text could be invisible: the internal `button { color: inherit }` reset outranked button classes
+  (`vsch-btn--primary` and the host app's own button classes inside slots). It now has zero specificity.
+
 ## [1.0.0] — 2026-12-24
 
 First public release.

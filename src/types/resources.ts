@@ -23,7 +23,16 @@ export interface SchedulerResource<TMeta extends SchedulerMeta = SchedulerMeta> 
   businessHours?: SchedulerBusinessHours | SchedulerBusinessHours[]
   /** Whether the resource can currently accept new events. Defaults to `true`. */
   available?: boolean
+  /** Free-text note for this row, shown on hover (enable with `resources.notes`). */
+  note?: string
   extendedProps?: TMeta
+}
+
+/** Emitted when a row note is written or cleared from the scheduler UI. */
+export interface SchedulerResourceNoteChangePayload {
+  resource: SchedulerResource
+  note: string
+  oldNote: string
 }
 
 export interface SchedulerResourceChangePayload {

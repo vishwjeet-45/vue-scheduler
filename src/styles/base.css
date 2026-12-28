@@ -18,7 +18,8 @@
 .vsch *::after {
   box-sizing: border-box;
 }
-.vsch button {
+/* Zero-specificity: button classes (ours or the host app's) keep their own colour/font. */
+:where(.vsch) button {
   font: inherit;
   color: inherit;
 }

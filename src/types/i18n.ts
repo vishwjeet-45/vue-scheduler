@@ -57,6 +57,11 @@ export interface SchedulerMessages {
   resources: string
   resourceSearchPlaceholder: string
   allResources: string
+  resourceSelect: string
+  note: string
+  addNote: string
+  editNote: string
+  notePlaceholder: string
   unavailable: string
   miniCalendar: string
   previousMonth: string

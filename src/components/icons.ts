@@ -28,6 +28,7 @@ const paths: Record<string, string[]> = {
   ],
   alert: ['M10 3.5l7 12.5H3L10 3.5zM10 8.5v3M10 14h.01'],
   chevronDown: ['M5 7.5l5 5 5-5'],
+  note: ['M5 3.5h7l3 3v10H5zM12 3.5v3h3M7.5 10h5M7.5 13h3.5'],
 }
 
 export type BuiltinIconName = keyof typeof paths
