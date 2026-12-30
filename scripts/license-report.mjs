@@ -90,7 +90,9 @@ for (const file of ['dist/index.js', 'dist/index.cjs', 'dist/style.css']) {
 }
 if (existsSync(join(root, 'dist/index.js'))) {
   const imports = [
-    ...readFileSync(join(root, 'dist/index.js'), 'utf8').matchAll(/from\s*["']([@\w][\w@/.-]*)["']/g),
+    ...readFileSync(join(root, 'dist/index.js'), 'utf8').matchAll(
+      /from\s*["']([@\w][\w@/.-]*)["']/g,
+    ),
   ].map((m) => m[1])
   const external = [...new Set(imports)]
   const unexpected = external.filter((i) => !peers.includes(i))
