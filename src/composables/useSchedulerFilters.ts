@@ -15,6 +15,8 @@ export interface FilterOptions {
   searchFields: () => readonly string[]
   /** Search is applied by the server instead of locally. */
   serverSearch: () => boolean
+  /** Titles of an event's resources, for the `resource` search field. */
+  resourceTitles?: (event: SchedulerEvent) => string[]
   /** Calendar day of an event's start/end (for date-range filters). */
   eventDays?: (event: SchedulerEvent) => { start: number; end: number } | null
 }
@@ -107,7 +109,11 @@ export function useSchedulerFilters(o: FilterOptions) {
       const hit = o
         .searchFields()
         .some((field) =>
-          asList(getEventField(event, field)).some((v) => String(v).toLowerCase().includes(term)),
+          asList(
+            field === 'resource' && o.resourceTitles
+              ? [...o.resourceTitles(event), ...asList(getEventField(event, field))]
+              : getEventField(event, field),
+          ).some((v) => String(v).toLowerCase().includes(term)),
         )
       if (!hit) return false
     }

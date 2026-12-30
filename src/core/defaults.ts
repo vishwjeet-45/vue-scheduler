@@ -70,6 +70,7 @@ export function createDefaultConfig(): SchedulerResolvedConfig {
       duplicate: true,
       externalDrop: false,
       preventOverlap: false,
+      preventPast: false,
       createOn: 'select',
       eventClickAction: 'details',
       eventDoubleClickAction: 'edit',
@@ -103,6 +104,8 @@ export function createDefaultConfig(): SchedulerResolvedConfig {
       showAvatars: true,
       searchable: true,
       areaWidth: '220px',
+      unassigned: 'auto',
+      bulkDelete: false,
       notes: false,
     },
     api: {
@@ -112,7 +115,7 @@ export function createDefaultConfig(): SchedulerResolvedConfig {
       filterDebounce: 300,
       resourcesPerRange: false,
     },
-    searchFields: ['title', 'description', 'location'],
+    searchFields: ['title', 'description', 'location', 'resource'],
     showEmptyState: true,
   }
 }

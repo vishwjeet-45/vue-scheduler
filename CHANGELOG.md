@@ -6,8 +6,30 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `interactions.preventPast`: new events cannot start in the past and events cannot be moved there (form, click,
+  range selection, drag, duplicate, external drop). Past time is hatched. Past events can still be edited.
+- Weekly repeat in the built-in form: `recurrence` form field (weekdays and an optional last date). Forms of repeating
+  events always show it. Event details describe the repeat ("Every Mon · 5:00 PM – 7:00 PM").
+- Delete all events of a resource: `resources.bulkDelete` adds a button to each row / column (upcoming only, or all),
+  plus `removeResourceEvents(resourceId, { scope })` and the `events-delete` event.
+- Unassigned events: resource day / week views show an **Unassigned** column. Drag between it and a resource to assign
+  or unassign. `resources.unassigned` (`auto` | `always` | `never`); `assignResource(id, null)` unassigns.
+- `SchedulerSelect`, a searchable dropdown, is used for all form, filter, status and resource selects, and is exported
+  for custom forms.
+- Search also matches the names of assigned resources (`resource` in `searchFields`).
+- Events without a title show "No title".
+
+### Changed
+
+- The `resourceSelect` toolbar item, select filters and form selects are no longer native `<select>` elements.
+
 ### Fixed
 
+- Unassigned events were invisible in resource day / week views and could not be dragged in timelines.
+- `preventOverlap` ignored the repeats of the event being saved; a series is now checked one year ahead.
+- Editing the time of a repeating event in the built-in form had no effect.
 - Time labels in the week, day and resource views were cut off on phones ("0:00 AM" instead of "10:00 AM"). The
   mobile time column is now 56px wide and its labels use a 10px font.
 

@@ -409,12 +409,18 @@ describe('1.1 additions', () => {
     })
     await flushPromises()
     const select = w.find('[data-action="resource-select"]')
-    expect(select.findAll('option').map((o) => o.text())).toEqual(['All resources', 'Asha', 'Ben'])
+    await select.find('button').trigger('click')
+    expect(select.findAll('[role="option"]').map((o) => o.text())).toEqual([
+      'All resources',
+      'Asha',
+      'Ben',
+    ])
     expect(w.findAll('.vsch-tl__row').length).toBe(2)
-    await select.setValue('w2')
+    await select.find('[data-value="w2"]').trigger('click')
     expect(w.findAll('.vsch-tl__row').length).toBe(1)
     expect(w.emitted('resource-change')!.at(-1)![0]).toMatchObject({ selectedIds: ['w2'] })
-    await select.setValue('')
+    await select.find('button').trigger('click')
+    await select.find('li[data-value=""]').trigger('click')
     expect(w.findAll('.vsch-tl__row').length).toBe(2)
     w.unmount()
   })

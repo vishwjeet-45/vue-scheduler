@@ -5,6 +5,7 @@ import type { SchedulerEvent } from '../types/events'
 import type { SchedulerStatusDefinition } from '../types/scheduler'
 import SchedulerDialog from './SchedulerDialog.vue'
 import SchedulerIcon from './SchedulerIcon.vue'
+import SchedulerSelect from './SchedulerSelect.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -60,7 +61,7 @@ const slotProps = computed(() =>
 <template>
   <SchedulerDialog
     :open="open && !!event"
-    :title="event?.title ?? t('eventDetails')"
+    :title="event ? event.title || t('untitled') : t('eventDetails')"
     size="sm"
     :close-label="t('close')"
     @close="emit('close')"
@@ -99,15 +100,15 @@ const slotProps = computed(() =>
               /><span class="vsch-sr-only">{{ t('fieldStatus') }}</span>
             </dt>
             <dd>
-              <select
+              <SchedulerSelect
                 v-if="canChangeStatus && statuses.length"
-                class="vsch-input vsch-select vsch-input--sm"
-                :value="event.status ?? ''"
-                :aria-label="t('fieldStatus')"
-                @change="emit('status', ($event.target as HTMLSelectElement).value)"
-              >
-                <option v-for="s in statuses" :key="s.value" :value="s.value">{{ s.label }}</option>
-              </select>
+                size="sm"
+                class="vsch-details__status"
+                :model-value="event.status ?? ''"
+                :options="statuses"
+                :label="t('fieldStatus')"
+                @update:model-value="emit('status', $event)"
+              />
               <template v-else>{{ status?.label }}</template>
             </dd>
           </div>

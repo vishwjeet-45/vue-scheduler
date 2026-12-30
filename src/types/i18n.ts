@@ -73,6 +73,20 @@ export interface SchedulerMessages {
   unassigned: string
   noResources: string
   moveEvent: string
+  untitled: string
+  selectSearchPlaceholder: string
+  noMatches: string
+  pastNotAllowed: string
+  fieldRecurrence: string
+  repeatOn: string
+  repeatUntil: string
+  repeatsEvery: string
+  repeatTooLong: string
+  confirmDeleteSeriesMessage: string
+  deleteAllFor: string
+  deleteUpcoming: string
+  deleteEverything: string
+  deleteSkipped: string
   validationFailed: string
   /** Optional custom month names (12, January first). Overrides Intl names in titles. */
   monthNames?: string[]

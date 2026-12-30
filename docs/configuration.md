@@ -118,6 +118,7 @@ Each switch is independent.
 | `selectRange` | `true` | Drag-select empty slots (emits `date-select`) |
 | `create` / `edit` / `delete` / `duplicate` | `true` | CRUD actions (UI + permission gate) |
 | `externalDrop` | `false` | Accept elements made draggable with `useExternalDraggable` |
+| `preventPast` | `false` | Refuse new events in the past and moving events into the past. Does not apply to `addEvent()` / `updateEvent()` — validate on the server too |
 | `preventOverlap` | `false` | No two events may overlap (per resource). Per event: `overlap: false` |
 | `createOn` | `'select'` | Gesture that opens the create dialog: `'select'`, `'dateClick'`, `'both'`, `'none'` |
 | `eventClickAction` | `'details'` | `'details'`, `'edit'` or `'none'` |
@@ -131,7 +132,7 @@ Convenience props: `editable="false"` disables drag/resize/edit; `selectable="fa
 
 | Key | Default |
 | --- | --- |
-| `fields` | `['title','start','end','allDay','status','category','resource','location','description','color']` |
+| `fields` (also available: `'recurrence'`, weekly repeat) | `['title','start','end','allDay','status','category','resource','location','description','color']` |
 | `required` | `['title','start']` |
 | `validate` | `(draft) => ({ field: ['message'] }) \| void` — extra client-side validation |
 
@@ -188,5 +189,5 @@ See [API integration](api-integration.md#options).
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `searchFields` | `['title','description','location']` | Fields matched by search (dot paths into `extendedProps` allowed) |
+| `searchFields` | `['title','description','location','resource']` | Fields matched by search; `resource` = titles of the assigned resources (dot paths into `extendedProps` allowed) |
 | `showEmptyState` | `true` | Overlay when a list view has no events |

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SchedulerSelect from './SchedulerSelect.vue'
 import { useLabels } from '../core/labels'
 import type {
   SchedulerDateRangeValue,
@@ -38,6 +39,13 @@ function toggleOption(key: string, option: SchedulerPrimitive, checked: boolean)
   set(key, checked ? [...current, option] : current)
 }
 
+function selectOptions(def: SchedulerFilterDefinition) {
+  return [
+    { value: '', label: def.placeholder ?? t('allOption') },
+    ...(def.options ?? []).map((o) => ({ ...o, value: String(o.value) })),
+  ]
+}
+
 function selectValue(def: SchedulerFilterDefinition, raw: string) {
   if (raw === '') return set(def.key, undefined)
   const option = def.options?.find((o) => String(o.value) === raw)
@@ -62,17 +70,12 @@ const hasValues = () => Object.keys(props.modelValue).length > 0
     <div v-for="def in definitions" :key="def.key" class="vsch-filters__item">
       <template v-if="def.type === 'select'">
         <label class="vsch-label" :for="`f-${uid}-${def.key}`">{{ def.label }}</label>
-        <select
+        <SchedulerSelect
           :id="`f-${uid}-${def.key}`"
-          class="vsch-input vsch-select"
-          :value="modelValue[def.key] === undefined ? '' : String(modelValue[def.key])"
-          @change="selectValue(def, ($event.target as HTMLSelectElement).value)"
-        >
-          <option value="">{{ def.placeholder ?? t('allOption') }}</option>
-          <option v-for="o in def.options" :key="String(o.value)" :value="String(o.value)">
-            {{ o.label }}
-          </option>
-        </select>
+          :model-value="modelValue[def.key] === undefined ? '' : String(modelValue[def.key])"
+          :options="selectOptions(def)"
+          @update:model-value="selectValue(def, $event)"
+        />
       </template>
 
       <fieldset

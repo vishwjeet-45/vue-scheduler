@@ -385,3 +385,138 @@
 .vsch--bp-mobile .vsch-tl {
   --vsch-tl-area: 130px !important;
 }
+
+/* ---------- Searchable select ---------- */
+.vsch-combo {
+  position: relative;
+  min-width: 0;
+}
+.vsch-combo__trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: start;
+  cursor: pointer;
+}
+.vsch-combo__trigger:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.vsch-combo__trigger .vsch-icon {
+  flex: none;
+  color: var(--scheduler-muted);
+}
+.vsch-combo__value {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vsch-combo__value.is-placeholder {
+  color: var(--scheduler-muted);
+}
+.vsch-combo__popup {
+  position: absolute;
+  top: calc(100% + 4px);
+  inset-inline: 0;
+  z-index: 60;
+  min-width: 180px;
+  padding: 6px;
+  border: 1px solid var(--scheduler-border);
+  border-radius: 10px;
+  background: var(--scheduler-background);
+  color: var(--scheduler-text);
+  box-shadow: var(--scheduler-shadow-lg);
+}
+.vsch-combo__list {
+  max-height: 200px;
+  margin: 6px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.vsch-combo__list:focus {
+  outline: none;
+}
+.vsch-combo__option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.vsch-combo__option.is-active {
+  background: var(--scheduler-hover);
+}
+.vsch-combo__option.is-selected {
+  font-weight: 650;
+}
+.vsch-combo__option[aria-disabled='true'] {
+  color: var(--scheduler-muted);
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.vsch-combo__label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.vsch-combo__hint {
+  margin-inline-start: auto;
+  color: var(--scheduler-muted);
+  font-size: 12px;
+}
+.vsch-combo__empty {
+  margin: 0;
+  padding: 10px 8px;
+  color: var(--scheduler-muted);
+  font-size: 13px;
+}
+.vsch-resource-select {
+  width: 190px;
+}
+.vsch--bp-mobile .vsch-resource-select {
+  flex: 1 1 150px;
+}
+
+/* ---------- Weekly repeat ---------- */
+.vsch-repeat {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.vsch-repeat__days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.vsch-repeat__day {
+  min-width: 44px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--scheduler-border);
+  border-radius: 8px;
+  background: var(--scheduler-background);
+  color: var(--scheduler-text);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.vsch-repeat__day[aria-pressed='true'] {
+  border-color: var(--scheduler-primary);
+  background: var(--scheduler-primary);
+  color: var(--scheduler-primary-text);
+}
+
+/* ---------- Delete all bookings of a resource ---------- */
+.vsch-bulk {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.vsch-bulk__skipped {
+  margin: 4px 0 0;
+  color: var(--scheduler-muted);
+  font-size: 12.5px;
+}

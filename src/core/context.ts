@@ -58,6 +58,10 @@ export interface SchedulerContext {
   onEventKeydown(instance: EventInstance, jsEvent: KeyboardEvent): void
   onMoreClick(day: number, instances: EventInstance[], anchor: HTMLElement): void
   navigateToDay(day: number): void
+  /** Whether the start of new events must lie in the future (`interactions.preventPast`). */
+  preventPast: ComputedRef<boolean>
+  /** Open the "delete all" dialog of a resource row / column (`resources.bulkDelete`). */
+  openResourceDelete(resource: SchedulerResource): void
   /** Open the note dialog of a resource row / column (`resources.notes`). */
   openResourceNote(resource: SchedulerResource): void
 }

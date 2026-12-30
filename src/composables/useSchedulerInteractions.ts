@@ -34,8 +34,8 @@ export interface InteractionOptions {
     dateClick: boolean
     externalDrop: boolean
   }
-  /** `false` when `candidate` would overlap an event it may not overlap. */
-  overlapAllowed(candidate: SchedulerEvent | SchedulerEventDraft): boolean
+  /** `false` when `candidate` may not be placed there (overlap, past). */
+  placementAllowed(candidate: SchedulerEvent | SchedulerEventDraft): boolean
   onEventChange(change: DragChange): Promise<unknown> | void
   onSelect(selection: SelectionState, jsEvent: PointerEvent): void
   onDateClick(hit: HitPoint, jsEvent: PointerEvent): void
@@ -67,16 +67,16 @@ function sameDates(a: SchedulerEvent, b: SchedulerEvent): boolean {
   )
 }
 
-/** Replace `from` with `to` in an event's resource assignment. */
+/** Replace `from` with `to` in an event's resource assignment. Without `to` it is only removed. */
 export function reassignResource(
   event: SchedulerEvent,
   from: string | undefined,
-  to: string,
+  to: string | undefined,
 ): SchedulerEvent {
   if (event.resourceIds?.length) {
     const ids = event.resourceIds.filter((id) => id !== from)
-    if (!ids.includes(to)) ids.push(to)
-    return { ...event, resourceIds: ids }
+    if (to !== undefined && !ids.includes(to)) ids.push(to)
+    return { ...event, resourceIds: ids.length ? ids : undefined }
   }
   return { ...event, resourceId: to }
 }
@@ -292,7 +292,7 @@ export function useSchedulerInteractions(o: InteractionOptions) {
       )
         target = { kind: 'timed', point: { day: hit.day, minute: hit.minute } }
       next = moveEvent(original, instance, delta, target, o.mutation())
-      if (hit.resourceId && hit.resourceId !== a.resourceId) {
+      if (hit.resourceId !== a.resourceId) {
         newResourceId = hit.resourceId
         next = reassignResource(next, a.resourceId, hit.resourceId)
       }
@@ -303,7 +303,8 @@ export function useSchedulerInteractions(o: InteractionOptions) {
       next,
       mode: p.type as 'move' | 'resize',
       delta,
-      oldResourceId: newResourceId ? a.resourceId : undefined,
+      oldResourceId:
+        p.type === 'move' && hit.resourceId !== a.resourceId ? a.resourceId : undefined,
       newResourceId,
     }
     o.state.preview = {
@@ -311,7 +312,7 @@ export function useSchedulerInteractions(o: InteractionOptions) {
       eventId: original.id,
       event: next,
       mode: p.type as 'move' | 'resize',
-      invalid: hit.disabled || !o.overlapAllowed(next),
+      invalid: hit.disabled || !o.placementAllowed(next),
     }
   }
 
@@ -392,7 +393,7 @@ export function useSchedulerInteractions(o: InteractionOptions) {
       return
     }
     const draft = externalPlacement(session, hit)
-    const fits = o.overlapAllowed(draft)
+    const fits = o.placementAllowed(draft)
     if (phase === 'move') {
       o.state.preview = {
         key: EXTERNAL_KEY,

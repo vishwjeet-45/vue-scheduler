@@ -19,11 +19,12 @@ import {
 } from '../core/context'
 import { GLOBAL_OPTIONS } from '../core/global'
 import { findOverlap } from '../engine/overlap'
+import { firstInstance, movesIntoPast, planResourceDelete } from '../engine/past'
 import { createCalendarEngine } from '../engine/engine'
 import { instantOf, dayToString, parseTimeOfDay, wallPointOf } from '../engine/days'
 import type { HitPoint } from '../engine/hitTest'
 import type { EventInstance } from '../engine/normalize'
-import { parseInstant } from '../engine/normalize'
+import { expandRecurrence, parseInstant } from '../engine/normalize'
 import { detectDateStyle, formatInstant } from '../engine/serialize'
 import { isResourceView, resolveViewName, VIEW_ALIASES, VIEW_DEFINITIONS } from '../engine/views'
 import { useSchedulerBreakpoint } from '../composables/useSchedulerBreakpoint'
@@ -44,12 +45,14 @@ import type {
   SchedulerDateInput,
   SchedulerDateSelectPayload,
   SchedulerDatesChangePayload,
+  SchedulerDeleteScope,
   SchedulerEvent,
   SchedulerEventChangePayload,
   SchedulerEventClickPayload,
   SchedulerEventCreatePayload,
   SchedulerEventDeletePayload,
   SchedulerEventDraft,
+  SchedulerEventsDeletePayload,
   SchedulerPermissionMap,
   SchedulerViewChangePayload,
 } from '../types/events'
@@ -154,6 +157,8 @@ const emit = defineEmits<{
   'event-create': [payload: SchedulerEventCreatePayload]
   'event-update': [payload: SchedulerEventChangePayload]
   'event-delete': [payload: SchedulerEventDeletePayload]
+  /** All events of a resource were deleted (in addition to one `event-delete` each). */
+  'events-delete': [payload: SchedulerEventsDeletePayload]
   'event-drop': [payload: SchedulerEventChangePayload]
   'event-resize': [payload: SchedulerEventChangePayload]
   'event-receive': [payload: SchedulerEventCreatePayload]
@@ -258,6 +263,8 @@ const filterStore = useSchedulerFilters({
   definitions: () => props.filters ?? [],
   searchFields: () => config.value.searchFields,
   serverSearch: () => Boolean(config.value.api.serverSearch),
+  resourceTitles: (event) =>
+    getEventResourceIds(event).map((id) => resourceStore.byId.value.get(id)?.title ?? ''),
   eventDays: (event) => {
     const inst = engine.normalizer.one(event, {
       zone: engine.zone.value,
@@ -324,6 +331,11 @@ const displayEvents = computed<readonly SchedulerEvent[]>(() => {
 })
 const instances = computed(() => engine.normalize(displayEvents.value))
 
+const normalizeOptions = () => ({
+  zone: engine.zone.value,
+  defaultTimedMinutes: config.value.calendar.defaultEventDuration,
+})
+
 // Overlap prevention (interactions.preventOverlap or `overlap: false` on events).
 const overlapRulesActive = computed(
   () =>
@@ -331,25 +343,33 @@ const overlapRulesActive = computed(
 )
 function overlapAllowed(candidate: SchedulerEvent | SchedulerEventDraft): boolean {
   if (!overlapRulesActive.value && candidate.overlap !== false) return true
-  const o = {
-    zone: engine.zone.value,
-    defaultTimedMinutes: config.value.calendar.defaultEventDuration,
-  }
-  const probe = {
-    ...candidate,
-    id: candidate.id ?? '__vsch_candidate__',
-    recurrence: undefined,
-  } as SchedulerEvent
-  const inst = engine.normalizer.one(probe, o)
-  if (!inst) return true
+  const o = normalizeOptions()
+  const probe = { ...candidate, id: candidate.id ?? '__vsch_candidate__' } as SchedulerEvent
+  const first = firstInstance(probe, o)
+  if (!first) return true
+  // A series is checked one year ahead.
+  const own = probe.recurrence
+    ? expandRecurrence(probe, first.startDay, first.startDay + 366, o)
+    : [first]
   const others = engine.normalizer.normalize(
     store.events.value,
-    inst.startDay - 1,
-    inst.endDay + 1,
+    first.startDay - 1,
+    own[own.length - 1]!.endDay + 1,
     o,
   )
-  return !findOverlap(inst, others, { preventAll: config.value.interactions.preventOverlap })
+  const rules = { preventAll: config.value.interactions.preventOverlap }
+  return !own.some((inst) => findOverlap(inst, others, rules))
 }
+
+// Past prevention (interactions.preventPast).
+const preventPast = computed(() => config.value.interactions.preventPast)
+function pastAllowed(candidate: SchedulerEvent | SchedulerEventDraft): boolean {
+  if (!preventPast.value) return true
+  const original = candidate.id ? findById(store.events.value, candidate.id) : undefined
+  return !movesIntoPast(candidate as SchedulerEvent, original, Date.now(), normalizeOptions())
+}
+const placementAllowed = (candidate: SchedulerEvent | SchedulerEventDraft) =>
+  pastAllowed(candidate) && overlapAllowed(candidate)
 const instanceByKey = computed(() => new Map(instances.value.map((i) => [i.key, i])))
 
 const lookups = computed(() =>
@@ -390,7 +410,10 @@ function ariaLabel(inst: EventInstance): string {
     ? `${i18n.t('allDay')}, ${f.fullDate(inst.startDay)}`
     : `${f.dateTime(inst.start)} – ${f.time(inst.end)}`
   const status = statusMap.value.get(inst.event.status ?? '')?.label
-  return i18n.t('eventAriaLabel', { title: inst.event.title, time }) + (status ? `, ${status}` : '')
+  return (
+    i18n.t('eventAriaLabel', { title: inst.event.title || i18n.t('untitled'), time }) +
+    (status ? `, ${status}` : '')
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -408,6 +431,7 @@ const dialog = reactive({
   more: null as { day: number; instances: EventInstance[] } | null,
   filters: false,
   note: null as { resource: SchedulerResource; text: string } | null,
+  bulk: null as { resource: SchedulerResource; scope: SchedulerDeleteScope } | null,
   saving: false,
   errors: null as SchedulerValidationErrors | null,
 })
@@ -429,10 +453,14 @@ function openDetails(event: SchedulerEvent) {
 function defaultDraft(): SchedulerEventDraft {
   const zone = engine.zone.value
   const now = wallPointOf(engine.now.value, zone)
-  const day =
+  let day =
     engine.state.today >= engine.state.currentStart && engine.state.today < engine.state.currentEnd
       ? engine.state.today
       : engine.state.currentStart
+  if (preventPast.value) {
+    day = Math.max(day, now.day)
+    if (day === now.day && now.minute >= 23 * 60) day++
+  }
   const minute = day === now.day ? Math.ceil((now.minute + 1) / 30) * 30 : 9 * 60
   const start = engine.formatPoint(day, Math.min(minute, 23 * 60))
   return {
@@ -484,6 +512,13 @@ function selectResource(id: string) {
   filterStore.selectedResourceIds.value = id ? [id] : []
 }
 
+/** The date picker of a new event starts now when past bookings are refused. */
+const minStart = computed(() => {
+  if (!preventPast.value || dialog.form?.mode !== 'create') return undefined
+  const now = wallPointOf(engine.now.value, engine.zone.value)
+  return engine.formatPoint(now.day, now.minute).slice(0, 16)
+})
+
 function closeForm() {
   dialog.form = null
   dialog.errors = null
@@ -520,6 +555,10 @@ async function saveForm(draft: SchedulerEventDraft) {
     end: restoreDateStyle(draft.end, form.original?.end ?? reference) ?? null,
   }
   const candidate = form.original ? mergeEvent(form.original, prepared as SchedulerEvent) : prepared
+  if (!pastAllowed(candidate)) {
+    dialog.errors = { start: [i18n.t('pastNotAllowed')] }
+    return
+  }
   if (!overlapAllowed(candidate)) {
     dialog.errors = { _form: [i18n.t('overlapNotAllowed')] }
     return
@@ -572,12 +611,77 @@ async function doDelete(event: SchedulerEvent): Promise<boolean> {
   return res.ok
 }
 
+function deletePlan(resourceId: string, scope: SchedulerDeleteScope) {
+  return planResourceDelete(
+    store.events.value,
+    resourceId,
+    scope,
+    Date.now(),
+    (event) => can('delete', event),
+    normalizeOptions(),
+  )
+}
+const bulkPlans = computed(() => {
+  const id = dialog.bulk?.resource.id
+  return id === undefined
+    ? null
+    : { upcoming: deletePlan(id, 'upcoming'), all: deletePlan(id, 'all') }
+})
+const planSize = (plan: ReturnType<typeof deletePlan>) => plan.remove.length + plan.update.length
+
+async function removeResourceEvents(
+  resourceId: string,
+  scope: SchedulerDeleteScope = 'upcoming',
+): Promise<SchedulerEventsDeletePayload | null> {
+  if (!can('delete')) return null
+  const plan = deletePlan(resourceId, scope)
+  const { failed } = await store.applyMany(plan.remove, plan.update)
+  const events = plan.remove.filter((e) => !failed.has(e.id))
+  const updates = plan.update.filter((u) => !failed.has(u.next.id))
+  const payload: SchedulerEventsDeletePayload = {
+    resourceId,
+    scope,
+    events,
+    updated: updates.map((u) => u.next),
+    skipped: [
+      ...plan.skipped,
+      ...[...plan.remove, ...plan.update.map((u) => u.previous)].filter((e) => failed.has(e.id)),
+    ],
+  }
+  for (const event of events) emit('event-delete', { event })
+  for (const { next, previous } of updates)
+    emit('event-update', { event: next, oldEvent: previous, source: 'bulk' })
+  emit('events-delete', payload)
+  liveMessage.value = `${events.length + updates.length} ✕`
+  return payload
+}
+
+async function confirmBulkDelete() {
+  const bulk = dialog.bulk
+  if (!bulk || dialog.saving) return
+  dialog.saving = true
+  try {
+    await removeResourceEvents(bulk.resource.id, bulk.scope)
+  } finally {
+    dialog.saving = false
+    dialog.bulk = null
+  }
+}
+
 async function doDuplicate(event: SchedulerEvent): Promise<SchedulerEvent | null> {
   const source = storeEvent(event)
   if (!can('duplicate', source)) return null
   dialog.details = null
   const copy = duplicateEvent(source)
   const { id: _omit, ...draft } = copy
+  if (!pastAllowed(draft)) {
+    // Let the user pick a new time for the copy.
+    if (builtIn.value) {
+      openCreate(draft)
+      dialog.errors = { start: [i18n.t('pastNotAllowed')] }
+    }
+    return null
+  }
   const res = await store.create(draft)
   if (res.ok && res.event) emit('event-create', { event: res.event, source: 'duplicate' })
   return res.event
@@ -674,11 +778,11 @@ useSchedulerInteractions({
     }
   },
   onEventChange,
-  overlapAllowed,
+  placementAllowed,
   onSelect(sel) {
     const payload = selectionPayload(sel)
     if (
-      !overlapAllowed({
+      !placementAllowed({
         title: '',
         start: payload.startStr,
         end: payload.endStr,
@@ -687,6 +791,7 @@ useSchedulerInteractions({
       })
     ) {
       drag.selection = null
+      if (preventPast.value) liveMessage.value = i18n.t('pastNotAllowed')
       return
     }
     emit('date-select', payload)
@@ -722,6 +827,10 @@ useSchedulerInteractions({
       !hit.disabled
     ) {
       const start = allDay ? dateStr : dateStr.slice(0, 16)
+      if (!pastAllowed({ title: '', start, allDay })) {
+        liveMessage.value = i18n.t('pastNotAllowed')
+        return
+      }
       openCreate({
         start,
         end: allDay
@@ -792,6 +901,8 @@ const ctx: SchedulerContext = {
       changeView(mode as SchedulerViewName)
     }
   },
+  preventPast,
+  openResourceDelete: (resource) => (dialog.bulk = { resource, scope: 'upcoming' }),
   openResourceNote,
   navigateToDay(day) {
     engine.setAnchor(day)
@@ -1085,6 +1196,19 @@ const detailsWhen = computed(() => {
     defaultTimedMinutes: config.value.calendar.defaultEventDuration,
   })
   const f = engine.formatters.value
+  if (e.recurrence) {
+    const first = firstInstance(e, normalizeOptions())
+    const weekday = new Intl.DateTimeFormat(i18n.intlLocale.value, {
+      weekday: 'short',
+      timeZone: 'UTC',
+    })
+    const days = [...e.recurrence.daysOfWeek]
+      .sort()
+      // 1 January 2023 was a Sunday.
+      .map((d) => i18n.messages.value.dayNames?.[d] ?? weekday.format(Date.UTC(2023, 0, 1 + d)))
+    const text = i18n.t('repeatsEvery', { days: days.join(', ') })
+    return first && !first.allDay ? `${text} · ${f.time(first.start)} – ${f.time(first.end)}` : text
+  }
   if (!inst) return toInputValue(e.start, Boolean(e.allDay))
   if (inst.allDay) {
     const last = inst.endDay - 1
@@ -1153,6 +1277,7 @@ const exposed: SchedulerExpose = {
     const event = findById(store.events.value, id)
     return event ? doDelete(event) : false
   },
+  removeResourceEvents: (resourceId, options) => removeResourceEvents(resourceId, options?.scope),
   duplicateEvent: async (id) => {
     const event = findById(store.events.value, id)
     return event ? doDuplicate(event) : null
@@ -1166,7 +1291,7 @@ const exposed: SchedulerExpose = {
         event: res.event,
         oldEvent: old,
         source: 'assign',
-        newResourceId: resourceId,
+        newResourceId: resourceId ?? undefined,
         oldResourceId: getEventResourceIds(old)[0],
       })
     return res.event
@@ -1200,6 +1325,7 @@ const exposed: SchedulerExpose = {
     dialog.details = null
     dialog.confirm = null
     dialog.more = null
+    dialog.bulk = null
     dialog.filters = false
     closeForm()
   },
@@ -1423,6 +1549,9 @@ defineExpose(exposed)
         :errors="dialog.errors"
         :saving="dialog.saving"
         :default-duration="config.calendar.defaultEventDuration"
+        :min-start="minStart"
+        :locale="i18n.intlLocale.value"
+        :first-day="config.calendar.firstDay"
         @save="saveForm"
         @cancel="closeForm"
       />
@@ -1435,7 +1564,14 @@ defineExpose(exposed)
         :close-label="i18n.t('close')"
         @close="dialog.confirm = null"
       >
-        <p>{{ i18n.t('confirmDeleteMessage', { title: dialog.confirm?.title ?? '' }) }}</p>
+        <p>
+          {{
+            i18n.t(
+              dialog.confirm?.recurrence ? 'confirmDeleteSeriesMessage' : 'confirmDeleteMessage',
+              { title: dialog.confirm?.title || i18n.t('untitled') },
+            )
+          }}
+        </p>
         <template #footer>
           <span class="vsch-spacer" />
           <button type="button" class="vsch-btn" autofocus @click="dialog.confirm = null">
@@ -1452,6 +1588,52 @@ defineExpose(exposed)
         </template>
       </SchedulerDialog>
     </template>
+
+    <SchedulerDialog
+      :open="!!dialog.bulk"
+      role="alertdialog"
+      size="sm"
+      :title="dialog.bulk ? i18n.t('deleteAllFor', { title: dialog.bulk.resource.title }) : ''"
+      :close-label="i18n.t('close')"
+      :dismissible="!dialog.saving"
+      @close="!dialog.saving && (dialog.bulk = null)"
+    >
+      <div v-if="dialog.bulk && bulkPlans" class="vsch-bulk">
+        <label class="vsch-check">
+          <input v-model="dialog.bulk.scope" type="radio" value="upcoming" autofocus />
+          <span>{{ i18n.t('deleteUpcoming', { count: planSize(bulkPlans.upcoming) }) }}</span>
+        </label>
+        <label class="vsch-check">
+          <input v-model="dialog.bulk.scope" type="radio" value="all" />
+          <span>{{ i18n.t('deleteEverything', { count: planSize(bulkPlans.all) }) }}</span>
+        </label>
+        <p v-if="bulkPlans[dialog.bulk.scope].skipped.length" class="vsch-bulk__skipped">
+          {{ i18n.t('deleteSkipped', { count: bulkPlans[dialog.bulk.scope].skipped.length }) }}
+        </p>
+      </div>
+      <template #footer>
+        <span class="vsch-spacer" />
+        <button
+          type="button"
+          class="vsch-btn"
+          :disabled="dialog.saving"
+          @click="dialog.bulk = null"
+        >
+          {{ i18n.t('cancel') }}
+        </button>
+        <button
+          type="button"
+          class="vsch-btn vsch-btn--danger"
+          data-action="confirm-delete-all"
+          :disabled="
+            dialog.saving || !dialog.bulk || !bulkPlans || !planSize(bulkPlans[dialog.bulk.scope])
+          "
+          @click="confirmBulkDelete"
+        >
+          {{ i18n.t('delete') }}
+        </button>
+      </template>
+    </SchedulerDialog>
 
     <SchedulerDialog
       :open="!!dialog.note"

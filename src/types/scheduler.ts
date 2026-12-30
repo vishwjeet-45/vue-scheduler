@@ -3,9 +3,11 @@ import type {
   SchedulerAction,
   SchedulerDateInput,
   SchedulerDateRange,
+  SchedulerDeleteScope,
   SchedulerEvent,
   SchedulerEventDisplay,
   SchedulerEventDraft,
+  SchedulerEventsDeletePayload,
   SchedulerPermissionMap,
 } from './events'
 import type { SchedulerBusinessHours, SchedulerResource } from './resources'
@@ -224,6 +226,11 @@ export interface SchedulerInteractionsConfig {
   externalDrop: boolean
   /** Disallow events overlapping each other. */
   preventOverlap: boolean
+  /**
+   * Refuse new events that start in the past, and moving events into the past
+   * (form, click, select, drag, resize, duplicate, external drop). Default `false`.
+   */
+  preventPast: boolean
   /** Built-in gesture that opens the create dialog. */
   createOn: 'select' | 'dateClick' | 'both' | 'none'
   eventClickAction: 'details' | 'edit' | 'none'
@@ -244,6 +251,18 @@ export type SchedulerFormField =
   | 'category'
   | 'resource'
   | 'color'
+  /** Weekly repeat: weekdays and an optional last date. */
+  | 'recurrence'
+
+/** Option of `SchedulerSelect`. */
+export interface SchedulerSelectOption {
+  value: string
+  label: string
+  /** Secondary text, also searched (e.g. `On leave`). */
+  hint?: string
+  color?: string
+  disabled?: boolean
+}
 
 export interface SchedulerEventFormConfig {
   fields: SchedulerFormField[]
@@ -286,6 +305,13 @@ export interface SchedulerResourceConfig {
   areaHeaderText?: string
   /** Width of the resource column in timeline views. */
   areaWidth: string
+  /**
+   * Row / column for events without a resource. `auto` shows it when there are
+   * such events, `always` keeps it as a place to create or drop unassigned events.
+   */
+  unassigned: 'auto' | 'always' | 'never'
+  /** Button on each resource row / column that deletes all its events. Default `false`. */
+  bulkDelete: boolean
   /** Let users write a note on each resource row / column (shown on hover). Default `false`. */
   notes: boolean
 }
@@ -309,7 +335,10 @@ export interface SchedulerResolvedConfig {
   responsive: SchedulerResponsiveConfig
   resources: SchedulerResourceConfig
   api: SchedulerApiOptions
-  /** Fields matched by the search box. Paths may point into `extendedProps`. */
+  /**
+   * Fields matched by the search box. Paths may point into `extendedProps`;
+   * `resource` matches the titles of the assigned resources.
+   */
   searchFields: string[]
   showEmptyState: boolean
 }
@@ -363,7 +392,16 @@ export interface SchedulerExpose {
   ): Promise<SchedulerEvent | null>
   removeEvent(id: string): Promise<boolean>
   duplicateEvent(id: string): Promise<SchedulerEvent | null>
-  assignResource(eventId: string, resourceId: string): Promise<SchedulerEvent | null>
+  /** Assign or re-assign an event; `null` leaves it unassigned. */
+  assignResource(eventId: string, resourceId: string | null): Promise<SchedulerEvent | null>
+  /**
+   * Delete every event of a resource without asking. Events the user may not delete are
+   * skipped; events shared with other resources only lose this one.
+   */
+  removeResourceEvents(
+    resourceId: string,
+    options?: { scope?: SchedulerDeleteScope },
+  ): Promise<SchedulerEventsDeletePayload | null>
   updateEventStatus(eventId: string, status: string): Promise<SchedulerEvent | null>
   refetchEvents(): Promise<void>
   refetchResources(): Promise<void>

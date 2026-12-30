@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useLabels } from '../core/labels'
 import type { SchedulerEvent } from '../types/events'
 
 /**
@@ -26,6 +27,7 @@ withDefaults(
     showLocation: false,
   },
 )
+const { t } = useLabels()
 </script>
 
 <template>
@@ -35,7 +37,7 @@ withDefaults(
       event.icon
     }}</span>
     <span v-if="timeText" class="vsch-event-content__time">{{ timeText }}</span>
-    <span class="vsch-event-content__title">{{ event.title }}</span>
+    <span class="vsch-event-content__title">{{ event.title || t('untitled') }}</span>
     <span
       v-if="showStatusBadge && statusLabel && variant !== 'dot'"
       class="vsch-event-content__badge"

@@ -9,6 +9,7 @@ import { visibleDays } from '../engine/views'
 import type { SchedulerResource } from '../types/resources'
 import type { SchedulerDayHeaderSlotProps } from '../types/slots'
 import { getEventResourceIds } from '../utils/event'
+import SchedulerResourceDelete from '../components/SchedulerResourceDelete.vue'
 import SchedulerResourceNote from '../components/SchedulerResourceNote.vue'
 import EventChip from './EventChip.vue'
 
@@ -39,16 +40,33 @@ interface Column {
   key: string
   day: number
   resource?: SchedulerResource
+  /** Column of the events without a resource. */
+  unassigned?: boolean
 }
+const isUnassigned = (i: EventInstance) => !getEventResourceIds(i.event).length
+const showUnassigned = computed(() => {
+  const mode = ctx.config.value.resources.unassigned
+  if (!resourceMode.value || mode === 'never') return false
+  if (props.instances.some((i) => isUnassigned(i) && i.event.display !== 'background')) return true
+  // A single picked resource hides everything else.
+  return mode === 'always' && ctx.visibleResources.value.length === ctx.resourceById.value.size
+})
 const columns = computed<Column[]>(() => {
   if (!resourceMode.value) return days.value.map((day) => ({ key: String(day), day }))
   const resources = ctx.visibleResources.value
-  return days.value.flatMap((day) =>
-    resources.map((resource) => ({ key: `${day}:${resource.id}`, day, resource })),
-  )
+  return days.value.flatMap((day) => {
+    const cols: Column[] = resources.map((resource) => ({
+      key: `${day}:${resource.id}`,
+      day,
+      resource,
+    }))
+    if (showUnassigned.value) cols.push({ key: `${day}:__unassigned__`, day, unassigned: true })
+    return cols
+  })
 })
 
 function instancesFor(col: Column): readonly EventInstance[] {
+  if (col.unassigned) return props.instances.filter(isUnassigned)
   if (!col.resource) return props.instances
   const id = col.resource.id
   return props.instances.filter((i) => getEventResourceIds(i.event).includes(id))
@@ -70,7 +88,7 @@ const allDayLayouts = computed(() => {
   if (!resourceMode.value) return [layoutDayRow(allDayInstances.value, days.value, false)]
   return columns.value.map((col) =>
     layoutDayRow(
-      allDayInstances.value.filter((i) => getEventResourceIds(i.event).includes(col.resource!.id)),
+      instancesFor(col).filter((i) => i.allDay),
       [col.day],
       false,
     ),
@@ -95,6 +113,14 @@ function gapsFor(col: Column) {
     minMinute.value,
     maxMinute.value,
   )
+}
+
+/** Height of the part of a column that is over, when past bookings are refused. */
+function pastHeight(col: Column): string | null {
+  if (!ctx.preventPast.value || col.day > nowPoint.value.day) return null
+  if (col.day < nowPoint.value.day) return '100%'
+  const minute = Math.min(nowPoint.value.minute, maxMinute.value)
+  return minute > minMinute.value ? pct(minute) : null
 }
 
 const nowPoint = computed(() => wallPointOf(ctx.engine.now.value, ctx.engine.zone.value))
@@ -166,7 +192,7 @@ watch(
 
 const dayGroups = computed(() => {
   if (!resourceMode.value) return []
-  const count = ctx.visibleResources.value.length
+  const count = ctx.visibleResources.value.length + (showUnassigned.value ? 1 : 0)
   return days.value.map((day) => ({ day, count }))
 })
 </script>
@@ -215,8 +241,8 @@ const dayGroups = computed(() => {
               class="vsch-tg__head-cell"
               role="columnheader"
               :class="{
-                'is-today': !col.resource && col.day === today,
-                'is-resource': col.resource,
+                'is-today': !resourceMode && col.day === today,
+                'is-resource': resourceMode,
               }"
             >
               <template v-if="col.resource">
@@ -247,7 +273,14 @@ const dayGroups = computed(() => {
                   :resource="col.resource"
                   placement="below"
                 />
+                <SchedulerResourceDelete
+                  v-if="ctx.config.value.resources.bulkDelete && ctx.can('delete')"
+                  :resource="col.resource"
+                />
               </template>
+              <span v-else-if="col.unassigned" class="vsch-resource-label">
+                <span class="vsch-resource-label__title">{{ ctx.i18n.t('unassigned') }}</span>
+              </span>
               <template v-else>
                 <component
                   :is="ctx.slots.dayHeader"
@@ -357,8 +390,8 @@ const dayGroups = computed(() => {
               :data-disabled="col.resource?.available === false ? 'true' : undefined"
               role="gridcell"
               :aria-label="
-                col.resource
-                  ? `${col.resource.title}, ${fmt.fullDate(col.day)}`
+                resourceMode
+                  ? `${col.resource?.title ?? ctx.i18n.t('unassigned')}, ${fmt.fullDate(col.day)}`
                   : fmt.fullDate(col.day)
               "
             >
@@ -367,6 +400,12 @@ const dayGroups = computed(() => {
                 :key="gi"
                 class="vsch-tg__nonbusiness"
                 :style="{ top: pct(a), height: `${((b - a) / span) * 100}%` }"
+                aria-hidden="true"
+              />
+              <div
+                v-if="pastHeight(col)"
+                class="vsch-past"
+                :style="{ insetInline: 0, top: 0, height: pastHeight(col)! }"
                 aria-hidden="true"
               />
               <div

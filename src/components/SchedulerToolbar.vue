@@ -11,6 +11,7 @@ import type {
 import type { SchedulerResource } from '../types/resources'
 import SchedulerIcon from './SchedulerIcon.vue'
 import SchedulerSearch from './SchedulerSearch.vue'
+import SchedulerSelect from './SchedulerSelect.vue'
 import SchedulerViewSwitcher from './SchedulerViewSwitcher.vue'
 
 /**
@@ -89,6 +90,11 @@ const sections = computed(() => ({
   center: props.layout.center.filter(visible),
   end: props.layout.end.filter(visible),
 }))
+
+const resourceOptions = computed(() => [
+  { value: '', label: t('allResources') },
+  ...props.resources.map((r) => ({ value: r.id, label: r.title, color: r.color })),
+])
 
 const label = (item: SchedulerBuiltinToolbarItem, fallback: string) =>
   props.labels[item] ?? fallback
@@ -230,18 +236,15 @@ const BUILTIN = new Set([
             <span v-if="!compact">{{ label('create', t('createEvent')) }}</span>
             <span v-else class="vsch-sr-only">{{ label('create', t('createEvent')) }}</span>
           </button>
-          <label v-else-if="item === 'resourceSelect'" class="vsch-resource-select">
-            <span class="vsch-sr-only">{{ label('resourceSelect', t('resourceSelect')) }}</span>
-            <select
-              class="vsch-input vsch-select"
-              data-action="resource-select"
-              :value="selectedResource"
-              @change="emit('select-resource', ($event.target as HTMLSelectElement).value)"
-            >
-              <option value="">{{ t('allResources') }}</option>
-              <option v-for="r in resources" :key="r.id" :value="r.id">{{ r.title }}</option>
-            </select>
-          </label>
+          <SchedulerSelect
+            v-else-if="item === 'resourceSelect'"
+            class="vsch-resource-select"
+            data-action="resource-select"
+            :label="label('resourceSelect', t('resourceSelect'))"
+            :model-value="selectedResource"
+            :options="resourceOptions"
+            @update:model-value="emit('select-resource', $event)"
+          />
           <slot v-else-if="!BUILTIN.has(item)" :name="`item-${item}`" />
         </template>
       </slot>

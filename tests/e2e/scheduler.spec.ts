@@ -169,3 +169,59 @@ test('keyboard: events are focusable and open with Enter; dialogs close with Esc
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(ev).toBeFocused()
 })
+
+test('worker demo: searchable worker, no past bookings, unassigned and delete all', async ({
+  page,
+}) => {
+  await page.goto('/#/workers')
+  const s = scheduler(page)
+  await expect(s.locator('.vsch-tg__head-cell', { hasText: 'Unassigned' })).toBeVisible()
+
+  // Yesterday is over: clicking and selecting opens nothing.
+  await s.locator('[data-action="prev"]').click()
+  await expect(s.locator('.vsch-past').first()).toBeVisible()
+  await s.locator('[data-vsch-hit="time"]').first().scrollIntoViewIfNeeded()
+  const past = (await s.locator('[data-vsch-hit="time"]').last().boundingBox())!
+  await page.mouse.move(past.x + 20, past.y + 200)
+  await page.mouse.down()
+  await page.mouse.move(past.x + 20, past.y + 280, { steps: 6 })
+  await page.mouse.up()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  // Tomorrow works, without a worker first.
+  await s.locator('[data-action="next"]').click()
+  await s.locator('[data-action="next"]').click()
+  await s.locator('[data-action="create"]').click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel(/title/i).fill('Later worker')
+  await dialog.locator('[data-action="save"]').click()
+  await expect(event(page, 'Later worker')).toBeVisible()
+
+  // Assign through the searchable dropdown.
+  await event(page, 'Later worker').click()
+  await dialog.locator('[data-action="edit"]').click()
+  await dialog.getByLabel('Assigned to').click()
+  await page.keyboard.type('zara')
+  await expect(dialog.getByRole('option').first()).toBeVisible()
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/select.png` })
+  await page.keyboard.press('Enter')
+  await dialog.locator('[data-action="save"]').click()
+  await expect(dialog).toHaveCount(0)
+
+  // Drag back to Unassigned.
+  const chip = (await event(page, 'Later worker').boundingBox())!
+  const target = (await s.locator('[data-vsch-hit="time"]').last().boundingBox())!
+  await page.mouse.move(chip.x + chip.width / 2, chip.y + 8)
+  await page.mouse.down()
+  await page.mouse.move(target.x + target.width / 2, chip.y + 8, { steps: 12 })
+  await page.mouse.up()
+  await expect
+    .poll(async () => (await event(page, 'Later worker').boundingBox())!.x)
+    .toBeGreaterThanOrEqual(target.x - 1)
+
+  await s.locator('[data-action="delete-all"]').first().click()
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/bulk.png` })
+  await page.getByRole('alertdialog').getByText('All, including past').click()
+  await page.getByRole('alertdialog').locator('[data-action="confirm-delete-all"]').click()
+  await expect(page.locator('.log')).toContainText('events-delete')
+})

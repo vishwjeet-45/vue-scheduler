@@ -58,7 +58,8 @@ const { scheduler, next, changeView, addEvent } = useScheduler()
 | `updateEvent(patch)` | `Promise<SchedulerEvent \| null>` | Merge a patch (`{ id, ...changes }`) |
 | `removeEvent(id)` | `Promise<boolean>` | Delete |
 | `duplicateEvent(id)` | `Promise<SchedulerEvent \| null>` | Duplicate with a new id |
-| `assignResource(eventId, resourceId)` | `Promise<SchedulerEvent \| null>` | Re-assign |
+| `assignResource(eventId, resourceId)` | `Promise<SchedulerEvent \| null>` | Re-assign; `null` unassigns |
+| `removeResourceEvents(resourceId, { scope })` | `Promise<SchedulerEventsDeletePayload \| null>` | Delete all events of a resource without asking; `scope`: `'upcoming'` (default) or `'all'` |
 | `updateEventStatus(eventId, status)` | `Promise<SchedulerEvent \| null>` | Change status |
 | `refetchEvents()` | `Promise<void>` | Reload the visible range |
 | `getResources()` | `SchedulerResource[]` | Resources in state |
@@ -78,6 +79,7 @@ All are exported and registered by the plugin; they work standalone (labels fall
 | --- | --- |
 | `Scheduler` | The full scheduler |
 | `SchedulerToolbar`, `SchedulerViewSwitcher`, `SchedulerSearch` | Toolbar building blocks |
+| `SchedulerSelect` | Searchable dropdown (`v-model`, `options: { value, label, hint?, color?, disabled? }[]`) for custom forms |
 | `SchedulerSidebar`, `SchedulerMiniCalendar`, `SchedulerFilters`, `SchedulerResourceList`, `SchedulerLegend` | Sidebar building blocks |
 | `SchedulerEventContent` | Default event renderer (for wrapping in the `event` slot) |
 | `SchedulerEventDetails`, `SchedulerEventModal`, `SchedulerDialog` | Dialogs (accessible, focus-trapped) |

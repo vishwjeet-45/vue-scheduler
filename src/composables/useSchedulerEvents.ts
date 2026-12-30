@@ -236,6 +236,73 @@ export function useSchedulerEvents(o: EventStoreOptions) {
     })
   }
 
+  /**
+   * Delete and update many events with a single commit. With a provider every
+   * change is saved separately; the ones that fail are put back.
+   */
+  async function applyMany(
+    remove: readonly SchedulerEvent[],
+    updates: ReadonlyArray<{ next: SchedulerEvent; previous: SchedulerEvent }>,
+  ): Promise<{ failed: Set<string> }> {
+    const provider = o.provider()
+    const deleteFn = provider?.deleteEvent?.bind(provider)
+    const updateFn = provider?.updateEvent?.bind(provider)
+    const order = events.value.map((e) => e.id)
+    const removed = new Set(remove.map((e) => e.id))
+    const changed = new Map(updates.map((u) => [u.next.id, u.next]))
+    commit(events.value.filter((e) => !removed.has(e.id)).map((e) => changed.get(e.id) ?? e))
+
+    const jobs: Array<{
+      previous: SchedulerEvent
+      operation: SchedulerOperation
+      run: (ctx: SchedulerRequestContext) => Promise<unknown>
+    }> = []
+    if (deleteFn)
+      for (const previous of remove)
+        jobs.push({
+          previous,
+          operation: 'deleteEvent',
+          run: (ctx) => deleteFn(previous.id, ctx),
+        })
+    if (updateFn)
+      for (const { next, previous } of updates)
+        jobs.push({
+          previous,
+          operation: 'updateEvent',
+          run: (ctx) => updateFn(next.id, next, ctx),
+        })
+    const failed = new Map<string, SchedulerEvent>()
+    if (!jobs.length) return { failed: new Set() }
+
+    const ctrl = new AbortController()
+    mutationControllers.add(ctrl)
+    pendingMutations.value++
+    const queue = [...jobs]
+    // A few requests at a time, so a long list does not flood the server.
+    const worker = async () => {
+      for (let job = queue.shift(); job; job = queue.shift()) {
+        try {
+          await job.run({ signal: ctrl.signal })
+        } catch (e) {
+          failed.set(job.previous.id, job.previous)
+          const err = normalizeError(e)
+          if (!err.isAborted) o.onError?.({ error: err, operation: job.operation })
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: 4 }, worker))
+    pendingMutations.value--
+    mutationControllers.delete(ctrl)
+
+    if (failed.size) {
+      const position = new Map(order.map((id, i) => [id, i]))
+      const rest = events.value.filter((e) => !failed.has(e.id))
+      const at = (e: SchedulerEvent) => position.get(e.id) ?? order.length
+      commit([...rest, ...failed.values()].sort((a, b) => at(a) - at(b)))
+    }
+    return { failed: new Set(failed.keys()) }
+  }
+
   /** Dedicated operation if the provider has one, otherwise a regular update. */
   function patchWith(
     id: string,
@@ -258,9 +325,14 @@ export function useSchedulerEvents(o: EventStoreOptions) {
     })
   }
 
-  function assignResource(eventId: string, resourceId: string) {
+  function assignResource(eventId: string, resourceId: string | null) {
     const provider = o.provider()
     const fn = provider?.assignResource?.bind(provider)
+    if (resourceId === null) {
+      const prev = findById(events.value, eventId)
+      if (!prev) return Promise.resolve({ ok: false, event: null })
+      return update({ ...prev, resourceId: undefined, resourceIds: undefined }, prev)
+    }
     return patchWith(
       eventId,
       { resourceId, resourceIds: undefined },
@@ -301,6 +373,7 @@ export function useSchedulerEvents(o: EventStoreOptions) {
     create,
     update,
     remove,
+    applyMany,
     assignResource,
     updateStatus,
     abortAll,

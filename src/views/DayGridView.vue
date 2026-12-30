@@ -114,6 +114,7 @@ function moreClick(e: MouseEvent, rowIndex: number, col: number, day: number) {
               'is-other-month': cellProps(day, col, rowIndex).isOtherMonth,
               'is-weekend': cellProps(day, col, rowIndex).isWeekend,
               'is-selected': isSelected(day),
+              'is-past': ctx.preventPast.value && day < today,
             }"
             data-vsch-hit="day"
             :data-day="day"

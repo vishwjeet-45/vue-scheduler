@@ -13,7 +13,7 @@ const { entries, log } = useLog()
 <template>
   <DemoShell
     title="Worker scheduling"
-    description="Per-worker columns and rows with individual working hours (shaded outside), availability (Liam is unavailable — drops are refused), worker colours, grouping, search and selection in the sidebar."
+    description="Per-worker columns and rows with individual working hours (shaded outside), an Unassigned column to plan shifts without a worker, weekly repeats, a button that deletes all shifts of a worker, no bookings in the past, availability (Liam is unavailable — drops are refused), worker colours, grouping, search and selection in the sidebar."
   >
     <Scheduler
       v-model:events="events"
@@ -24,6 +24,12 @@ const { entries, log } = useLog()
       default-view="resourceDay"
       :config="{
         sidebar: { show: true, sections: ['miniCalendar', 'resources', 'legend'] },
+        interactions: { preventPast: true },
+        eventForm: {
+          fields: ['title', 'start', 'end', 'recurrence', 'resource', 'status', 'description'],
+          required: ['start'],
+        },
+        resources: { unassigned: 'always', bulkDelete: true },
         calendar: { slotMinTime: '06:00:00', slotMaxTime: '22:00:00' },
         eventStyle: { colorBy: 'status' },
       }"
@@ -32,6 +38,9 @@ const { entries, log } = useLog()
           'event-drop',
           `${$event.event.title} → ${$event.newResourceId ?? 'same worker'} @ ${$event.event.start}`,
         )
+      "
+      @events-delete="
+        log('events-delete', `${$event.events.length} deleted, ${$event.skipped.length} kept`)
       "
       @event-create="
         log('event-create', `${$event.event.title} for ${$event.event.resourceId ?? 'nobody'}`)

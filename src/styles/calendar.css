@@ -771,3 +771,29 @@ button.vsch-dg__daynum:hover {
 .vsch-tg__head-cell.is-resource .vsch-note {
   margin-inline-start: 4px;
 }
+
+/* ---------- Time that is over (interactions.preventPast) ---------- */
+.vsch-past {
+  position: absolute;
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--scheduler-nonbusiness),
+    var(--scheduler-nonbusiness) 5px,
+    transparent 5px,
+    transparent 10px
+  );
+  pointer-events: none;
+}
+.vsch-dg__cell.is-past {
+  background: var(--scheduler-nonbusiness);
+}
+.vsch-note + .vsch-resource-delete {
+  margin-inline-start: 2px;
+}
+.vsch-resource-delete {
+  flex: none;
+  margin-inline-start: auto;
+}
+.vsch-resource-delete:hover {
+  color: var(--scheduler-danger);
+}

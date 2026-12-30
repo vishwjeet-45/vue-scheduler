@@ -9,6 +9,7 @@ import type { SchedulerResource } from '../types/resources'
 import { getEventResourceIds } from '../utils/event'
 import { getPath } from '../utils/helpers'
 import EventChip from './EventChip.vue'
+import SchedulerResourceDelete from '../components/SchedulerResourceDelete.vue'
 import SchedulerResourceNote from '../components/SchedulerResourceNote.vue'
 
 const props = defineProps<{ instances: readonly EventInstance[] }>()
@@ -109,7 +110,10 @@ const groups = computed<Group[]>(() => {
     })
   }
   const out: Group[] = [...map.entries()].map(([name, rows]) => ({ name, rows }))
-  if (unassigned.length)
+  const mode = resCfg.value.unassigned
+  // A single picked resource hides everything else.
+  const all = ctx.visibleResources.value.length === ctx.resourceById.value.size
+  if (mode !== 'never' && (unassigned.length || (mode === 'always' && all)))
     out.push({
       name: null,
       rows: [{ key: '__unassigned__', title: ctx.i18n.t('unassigned'), instances: unassigned }],
@@ -164,6 +168,16 @@ const now = computed(() => {
   if (p.day < axis.value.startDay || p.day >= axis.value.startDay + axis.value.days) return null
   if (p.minute < axis.value.minMinute || p.minute >= axis.value.maxMinute) return null
   return `${(axisPosition(axis.value, p) / total.value) * 100}%`
+})
+
+/** Width of the part of the track that is over, when past bookings are refused. */
+const pastWidth = computed(() => {
+  if (!ctx.preventPast.value) return null
+  const p = wallPointOf(ctx.engine.now.value, ctx.engine.zone.value)
+  if (p.day < axis.value.startDay) return null
+  if (p.day >= axis.value.startDay + axis.value.days) return '100%'
+  const minute = Math.min(Math.max(p.minute, axis.value.minMinute), axis.value.maxMinute)
+  return `${(axisPosition(axis.value, { day: p.day, minute }) / total.value) * 100}%`
 })
 
 function toggle(name: string) {
@@ -277,11 +291,15 @@ function toggle(name: string) {
                   v-if="resCfg.notes && row.resource"
                   :resource="row.resource"
                 />
+                <SchedulerResourceDelete
+                  v-if="resCfg.bulkDelete && row.resource && ctx.can('delete')"
+                  :resource="row.resource"
+                />
               </div>
               <div
                 class="vsch-tl__track"
                 :class="{ 'is-unavailable': row.resource?.available === false }"
-                :data-vsch-hit="row.resource ? 'timeline' : undefined"
+                data-vsch-hit="timeline"
                 :data-resource="row.resource?.id"
                 :data-start-day="axis.startDay"
                 :data-days="axis.days"
@@ -304,6 +322,12 @@ function toggle(name: string) {
                   :key="`g${gi}`"
                   class="vsch-tl__nonbusiness"
                   :style="{ insetInlineStart: `${gap.left * 100}%`, width: `${gap.width * 100}%` }"
+                  aria-hidden="true"
+                />
+                <div
+                  v-if="pastWidth"
+                  class="vsch-past"
+                  :style="{ insetInlineStart: 0, width: pastWidth, top: 0, bottom: 0 }"
                   aria-hidden="true"
                 />
                 <div

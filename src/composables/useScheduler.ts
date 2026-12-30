@@ -36,6 +36,7 @@ export function useScheduler() {
     addEvent: call('addEvent'),
     updateEvent: call('updateEvent'),
     removeEvent: call('removeEvent'),
+    removeResourceEvents: call('removeResourceEvents'),
     duplicateEvent: call('duplicateEvent'),
     assignResource: call('assignResource'),
     updateEventStatus: call('updateEventStatus'),

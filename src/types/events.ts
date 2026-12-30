@@ -89,7 +89,7 @@ export interface SchedulerDuration {
 }
 
 export type SchedulerChangeSource =
-  'drag' | 'resize' | 'form' | 'api' | 'status' | 'assign' | 'external' | 'duplicate'
+  'drag' | 'resize' | 'form' | 'api' | 'status' | 'assign' | 'external' | 'duplicate' | 'bulk'
 
 /** Information about the currently displayed view. */
 export interface SchedulerViewInfo {
@@ -163,6 +163,21 @@ export interface SchedulerEventCreatePayload {
 
 export interface SchedulerEventDeletePayload {
   event: SchedulerEvent
+}
+
+/** `upcoming`: events that have not started yet. `all`: past ones as well. */
+export type SchedulerDeleteScope = 'upcoming' | 'all'
+
+/** Result of deleting all events of a resource. */
+export interface SchedulerEventsDeletePayload {
+  resourceId: string
+  scope: SchedulerDeleteScope
+  /** Deleted events. */
+  events: SchedulerEvent[]
+  /** Events kept but changed: unassigned from the resource, or a series ended today. */
+  updated: SchedulerEvent[]
+  /** Events the user may not delete, or that could not be deleted. */
+  skipped: SchedulerEvent[]
 }
 
 export interface SchedulerViewChangePayload {

@@ -101,6 +101,7 @@ Set `interactions.builtInDialogs: false` to suppress all built-in dialogs and dr
 - Occurrences are expanded per visible range and keyed `id@YYYY-MM-DD`.
 - `endTime` earlier than `startTime` means the occurrence ends the next day.
 - Without `startTime` occurrences are all-day.
+- Add `'recurrence'` to `eventForm.fields` to let users set up a weekly repeat in the built-in form.
 - Dragging/resizing a single occurrence is disabled (the series would change); edit the series through the form
   or your own UI.
 
