@@ -17,6 +17,8 @@ Listen with `@event-name`. Payloads are plain package types — no internal engi
 | `event-resize` | `SchedulerEventChangePayload` | Event resized (also emits `event-update`) |
 | `event-delete` | `SchedulerEventDeletePayload` | Event deleted |
 | `events-delete` | `SchedulerEventsDeletePayload` | All events of a resource deleted; `event-delete` / `event-update` are emitted per event as well |
+| `week-copy` / `events-import` | `SchedulerEventsCreatePayload` (`{ events, skipped }`) | A week was copied / a file imported; `event-create` is emitted per event as well |
+| `hours-exceeded` | `SchedulerHoursExceededPayload` (`{ resource, hours, limit, weekStart }`) | A change put a resource over its weekly hours |
 | `event-receive` | `SchedulerEventCreatePayload` | External element dropped onto the calendar |
 | `view-change` | `SchedulerViewChangePayload` | View changed |
 | `dates-change` | `SchedulerDatesChangePayload` | Visible range changed (navigation, view, timezone) |

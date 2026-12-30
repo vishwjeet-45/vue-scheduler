@@ -58,6 +58,8 @@ export interface SchedulerContext {
   onEventKeydown(instance: EventInstance, jsEvent: KeyboardEvent): void
   onMoreClick(day: number, instances: EventInstance[], anchor: HTMLElement): void
   navigateToDay(day: number): void
+  /** Booked hours of the displayed week(s), and the weekly limit when one week is shown. */
+  hoursOf(resource: SchedulerResource): { hours: number; limit?: number; over: boolean }
   /** Whether the start of new events must lie in the future (`interactions.preventPast`). */
   preventPast: ComputedRef<boolean>
   /** Open the "delete all" dialog of a resource row / column (`resources.bulkDelete`). */

@@ -10,6 +10,7 @@ import type { SchedulerResource } from '../types/resources'
 import type { SchedulerDayHeaderSlotProps } from '../types/slots'
 import { getEventResourceIds } from '../utils/event'
 import SchedulerResourceDelete from '../components/SchedulerResourceDelete.vue'
+import SchedulerResourceHours from '../components/SchedulerResourceHours.vue'
 import SchedulerResourceNote from '../components/SchedulerResourceNote.vue'
 import EventChip from './EventChip.vue'
 
@@ -268,6 +269,10 @@ const dayGroups = computed(() => {
                   >
                   <span class="vsch-resource-label__title">{{ col.resource.title }}</span>
                 </span>
+                <SchedulerResourceHours
+                  v-if="ctx.config.value.resources.showHours"
+                  :resource="col.resource"
+                />
                 <SchedulerResourceNote
                   v-if="ctx.config.value.resources.notes"
                   :resource="col.resource"

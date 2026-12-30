@@ -3,6 +3,7 @@ import {
   computed,
   inject,
   onBeforeUnmount,
+  nextTick,
   onMounted,
   provide,
   reactive,
@@ -19,12 +20,30 @@ import {
 } from '../core/context'
 import { GLOBAL_OPTIONS } from '../core/global'
 import { findOverlap } from '../engine/overlap'
+import { formatHours, hoursByResource, withinBusinessHours } from '../engine/hours'
+import { moveEvent } from '../engine/mutations'
 import { firstInstance, movesIntoPast, planResourceDelete } from '../engine/past'
+import {
+  instancesToRows,
+  rowsToDrafts,
+  templateRows,
+  type ImportProblem,
+  type TransferLabels,
+} from '../engine/transfer'
 import { createCalendarEngine } from '../engine/engine'
-import { instantOf, dayToString, parseTimeOfDay, wallPointOf } from '../engine/days'
+import {
+  instantOf,
+  dayFromString,
+  dayToString,
+  parseTimeOfDay,
+  startOfDayInstant,
+  startOfWeek,
+  wallPointOf,
+  ymdFromDay,
+} from '../engine/days'
 import type { HitPoint } from '../engine/hitTest'
 import type { EventInstance } from '../engine/normalize'
-import { expandRecurrence, parseInstant } from '../engine/normalize'
+import { expandRecurrence, parseDay, parseInstant } from '../engine/normalize'
 import { detectDateStyle, formatInstant } from '../engine/serialize'
 import { isResourceView, resolveViewName, VIEW_ALIASES, VIEW_DEFINITIONS } from '../engine/views'
 import { useSchedulerBreakpoint } from '../composables/useSchedulerBreakpoint'
@@ -52,7 +71,9 @@ import type {
   SchedulerEventCreatePayload,
   SchedulerEventDeletePayload,
   SchedulerEventDraft,
+  SchedulerEventsCreatePayload,
   SchedulerEventsDeletePayload,
+  SchedulerHoursExceededPayload,
   SchedulerPermissionMap,
   SchedulerViewChangePayload,
 } from '../types/events'
@@ -83,11 +104,15 @@ import {
   duplicateEvent,
   findById,
   getEventCategories,
+  getEventField,
   getEventResourceIds,
   mergeEvent,
   resolveEventColors,
 } from '../utils/event'
-import { debounce, deepMerge, toCssLength, warn } from '../utils/helpers'
+import { toCsv, type SchedulerCell } from '../utils/csv'
+import { debounce, deepMerge, generateId, toCssLength, warn } from '../utils/helpers'
+import { downloadFile, printTable } from '../utils/output'
+import { writeXlsx } from '../utils/xlsx'
 import { validateConfig, type SchedulerConfigIssue } from '../utils/validation'
 import DayGridView from '../views/DayGridView.vue'
 import ListView from '../views/ListView.vue'
@@ -100,6 +125,8 @@ import SchedulerEmptyState from './SchedulerEmptyState.vue'
 import SchedulerErrorState from './SchedulerErrorState.vue'
 import SchedulerEventDetails from './SchedulerEventDetails.vue'
 import SchedulerEventModal from './SchedulerEventModal.vue'
+import SchedulerIcon from './SchedulerIcon.vue'
+import SchedulerImportDialog from './SchedulerImportDialog.vue'
 import SchedulerFilters from './SchedulerFilters.vue'
 import SchedulerLegend from './SchedulerLegend.vue'
 import SchedulerLoading from './SchedulerLoading.vue'
@@ -159,6 +186,12 @@ const emit = defineEmits<{
   'event-delete': [payload: SchedulerEventDeletePayload]
   /** All events of a resource were deleted (in addition to one `event-delete` each). */
   'events-delete': [payload: SchedulerEventsDeletePayload]
+  /** A week was copied (in addition to one `event-create` each). */
+  'week-copy': [payload: SchedulerEventsCreatePayload]
+  /** A file was imported (in addition to one `event-create` each). */
+  'events-import': [payload: SchedulerEventsCreatePayload]
+  /** A change gave a resource more booked hours in a week than allowed. */
+  'hours-exceeded': [payload: SchedulerHoursExceededPayload]
   'event-drop': [payload: SchedulerEventChangePayload]
   'event-resize': [payload: SchedulerEventChangePayload]
   'event-receive': [payload: SchedulerEventCreatePayload]
@@ -341,7 +374,16 @@ const overlapRulesActive = computed(
   () =>
     config.value.interactions.preventOverlap || store.events.value.some((e) => e.overlap === false),
 )
-function overlapAllowed(candidate: SchedulerEvent | SchedulerEventDraft): boolean {
+/** Cancelled events and the like do not take up time. */
+function isInactive(event: SchedulerEvent | SchedulerEventDraft): boolean {
+  const list = config.value.inactiveStatuses
+  return list.length > 0 && list.includes(String(getEventField(event as SchedulerEvent, 'status')))
+}
+function overlapAllowed(
+  candidate: SchedulerEvent | SchedulerEventDraft,
+  events: readonly SchedulerEvent[] = store.events.value,
+): boolean {
+  if (isInactive(candidate)) return true
   if (!overlapRulesActive.value && candidate.overlap !== false) return true
   const o = normalizeOptions()
   const probe = { ...candidate, id: candidate.id ?? '__vsch_candidate__' } as SchedulerEvent
@@ -352,7 +394,7 @@ function overlapAllowed(candidate: SchedulerEvent | SchedulerEventDraft): boolea
     ? expandRecurrence(probe, first.startDay, first.startDay + 366, o)
     : [first]
   const others = engine.normalizer.normalize(
-    store.events.value,
+    config.value.inactiveStatuses.length ? events.filter((e) => !isInactive(e)) : events,
     first.startDay - 1,
     own[own.length - 1]!.endDay + 1,
     o,
@@ -363,13 +405,139 @@ function overlapAllowed(candidate: SchedulerEvent | SchedulerEventDraft): boolea
 
 // Past prevention (interactions.preventPast).
 const preventPast = computed(() => config.value.interactions.preventPast)
-function pastAllowed(candidate: SchedulerEvent | SchedulerEventDraft): boolean {
+const originalOf = (candidate: SchedulerEvent | SchedulerEventDraft) =>
+  candidate.id ? findById(store.events.value, candidate.id) : undefined
+function pastAllowed(
+  candidate: SchedulerEvent | SchedulerEventDraft,
+  original = originalOf(candidate),
+): boolean {
   if (!preventPast.value) return true
-  const original = candidate.id ? findById(store.events.value, candidate.id) : undefined
   return !movesIntoPast(candidate as SchedulerEvent, original, Date.now(), normalizeOptions())
 }
+
+/** Start, end, repeat and resources, to tell whether an edit changes the booked time. */
+function bookingKey(event: SchedulerEvent | SchedulerEventDraft): string {
+  const first = firstInstance(event as SchedulerEvent, normalizeOptions())
+  const { recurrence: r } = event
+  return JSON.stringify([
+    first?.start,
+    first?.end,
+    getEventResourceIds(event),
+    r && [
+      r.frequency ?? 'weekly',
+      r.interval ?? 1,
+      r.daysOfWeek,
+      r.startTime,
+      r.endTime,
+      r.endRecur,
+    ],
+  ])
+}
+
+// Working hours (interactions.enforceBusinessHours).
+function hoursAllowed(
+  candidate: SchedulerEvent | SchedulerEventDraft,
+  original = originalOf(candidate),
+): boolean {
+  if (!config.value.interactions.enforceBusinessHours || isInactive(candidate)) return true
+  // An event that is already outside can still be edited.
+  if (original && bookingKey(original) === bookingKey(candidate)) return true
+  const o = normalizeOptions()
+  const event = { ...candidate, id: candidate.id ?? '__vsch_candidate__' } as SchedulerEvent
+  const first = firstInstance(event, o)
+  if (!first) return true
+  const own = event.recurrence
+    ? expandRecurrence(event, first.startDay, first.startDay + 366, o)
+    : [first]
+  const ids = getEventResourceIds(event)
+  const fallback = config.value.calendar.businessHours
+  const sources = ids.length
+    ? ids.map((id) => resourceStore.byId.value.get(id)?.businessHours ?? fallback)
+    : [fallback]
+  return sources.every((source) => own.every((inst) => withinBusinessHours(inst, source)))
+}
+
+interface PlacementOptions {
+  original?: SchedulerEvent
+  events?: readonly SchedulerEvent[]
+}
+/** Why an event may not be placed there, as form errors. */
+function placementErrors(
+  candidate: SchedulerEvent | SchedulerEventDraft,
+  { original = originalOf(candidate), events }: PlacementOptions = {},
+): SchedulerValidationErrors | null {
+  if (!pastAllowed(candidate, original)) return { start: [i18n.t('pastNotAllowed')] }
+  if (!hoursAllowed(candidate, original)) return { start: [i18n.t('outsideHours')] }
+  if (!overlapAllowed(candidate, events)) return { _form: [i18n.t('overlapNotAllowed')] }
+  return null
+}
 const placementAllowed = (candidate: SchedulerEvent | SchedulerEventDraft) =>
-  pastAllowed(candidate) && overlapAllowed(candidate)
+  !placementErrors(candidate)
+
+// Booked hours per week (resources.showHours / maxWeeklyHours).
+const weekStartOf = (day: number) => startOfWeek(day, config.value.calendar.firstDay ?? 0)
+function weekHours(weekStart: number): Map<string, number> {
+  const o = normalizeOptions()
+  const active = store.events.value.filter((e) => !isInactive(e))
+  return hoursByResource(
+    engine.normalizer.normalize(active, weekStart, weekStart + 7, o),
+    startOfDayInstant(weekStart, o.zone),
+    startOfDayInstant(weekStart + 7, o.zone),
+  )
+}
+const limitOf = (resource: SchedulerResource) =>
+  resource.maxWeeklyHours ?? config.value.resources.maxWeeklyHours
+const visibleWeeks = computed(() => {
+  const { activeStart, activeEnd } = engine.range.value
+  const out: Array<Map<string, number>> = []
+  for (let w = weekStartOf(activeStart); w < activeEnd; w += 7) out.push(weekHours(w))
+  return out
+})
+function hoursOf(resource: SchedulerResource) {
+  const weeks = visibleWeeks.value.map((w) => w.get(resource.id) ?? 0)
+  const limit = limitOf(resource)
+  return {
+    hours: weeks.reduce((a, b) => a + b, 0),
+    limit: weeks.length === 1 ? limit : undefined,
+    over: limit !== undefined && weeks.some((h) => h > limit),
+  }
+}
+/** Report resources that now exceed their weekly limit. Returns the message to show. */
+async function checkHours(events: readonly SchedulerEvent[]): Promise<string> {
+  // In controlled mode the change arrives through the `events` prop.
+  await nextTick()
+  const o = normalizeOptions()
+  const checked = new Set<string>()
+  const cache = new Map<number, Map<string, number>>()
+  let message = ''
+  for (const event of events) {
+    const day = isInactive(event) ? undefined : firstInstance(event, o)?.startDay
+    if (day === undefined) continue
+    const week = weekStartOf(day)
+    for (const id of getEventResourceIds(event)) {
+      const resource = resourceStore.byId.value.get(id)
+      const limit = resource && limitOf(resource)
+      const key = `${id}@${week}`
+      if (!resource || limit === undefined || checked.has(key)) continue
+      checked.add(key)
+      if (!cache.has(week)) cache.set(week, weekHours(week))
+      const hours = cache.get(week)!.get(id) ?? 0
+      if (hours <= limit) continue
+      emit('hours-exceeded', { resource, hours, limit, weekStart: dayToString(week) })
+      message ||= i18n.t('hoursExceeded', {
+        title: resource.title,
+        hours: formatHours(hours),
+        limit: formatHours(limit),
+      })
+    }
+  }
+  return message
+}
+async function warnHours(event: SchedulerEvent, before?: SchedulerEvent) {
+  if (before && bookingKey(before) === bookingKey(event)) return
+  const warning = await checkHours([event])
+  if (warning) showNotice({ text: warning, warning: true })
+}
 const instanceByKey = computed(() => new Map(instances.value.map((i) => [i.key, i])))
 
 const lookups = computed(() =>
@@ -423,11 +591,20 @@ interface FormState {
   mode: 'create' | 'edit'
   draft: SchedulerEventDraft
   original?: SchedulerEvent
+  /** Changing one date of a series: `original` is that date as a single event. */
+  series?: { event: SchedulerEvent; date: string }
 }
+type SeriesScope = 'one' | 'following' | 'all'
 const dialog = reactive({
   details: null as SchedulerEvent | null,
+  /** Clicked date of a series shown in the details. */
+  occurrence: undefined as string | undefined,
+  editScope: null as { event: SchedulerEvent; date: string } | null,
   form: null as FormState | null,
-  confirm: null as SchedulerEvent | null,
+  confirm: null as { event: SchedulerEvent; date?: string; scope: SeriesScope } | null,
+  copyWeek: null as { date: string } | null,
+  import: false,
+  export: false,
   more: null as { day: number; instances: EventInstance[] } | null,
   filters: false,
   note: null as { resource: SchedulerResource; text: string } | null,
@@ -445,8 +622,9 @@ function storeEvent(event: SchedulerEvent): SchedulerEvent {
   return findById(store.events.value, event.id) ?? event
 }
 
-function openDetails(event: SchedulerEvent) {
+function openDetails(event: SchedulerEvent, occurrence?: string) {
   if (!can('view', event)) return
+  dialog.occurrence = occurrence
   dialog.details = storeEvent(event)
 }
 
@@ -478,10 +656,53 @@ function openCreate(defaults: Partial<SchedulerEventDraft> = {}) {
   dialog.form = { mode: 'create', draft: { ...defaultDraft(), ...defaults } as SchedulerEventDraft }
 }
 
-function openEdit(event: SchedulerEvent) {
+/** One date of a series as an event of its own. */
+function occurrenceEvent(series: SchedulerEvent, date: string): SchedulerEvent | null {
+  const o = normalizeOptions()
+  const day = dayFromString(date)
+  if (day === null) return null
+  const inst = expandRecurrence(series, day, day + 1, o).find((i) => i.key.endsWith(`@${date}`))
+  if (!inst) return null
+  const style = detectDateStyle(series.start)
+  return {
+    ...cloneEvent(series),
+    id: generateId(),
+    recurrence: undefined,
+    allDay: inst.allDay,
+    start: inst.allDay ? date : formatInstant(inst.start, o.zone, style),
+    end: inst.allDay ? dayToString(inst.endDay) : formatInstant(inst.end, o.zone, style),
+  }
+}
+const withoutDate = (series: SchedulerEvent, date: string): SchedulerEvent => ({
+  ...series,
+  recurrence: {
+    ...series.recurrence!,
+    exdates: [...new Set([...(series.recurrence!.exdates ?? []), date])].sort(),
+  },
+})
+
+function openEditOccurrence(series: SchedulerEvent, date: string) {
+  const original = occurrenceEvent(series, date)
+  dialog.editScope = null
+  if (!original) return
+  dialog.errors = null
+  dialog.form = {
+    mode: 'edit',
+    draft: cloneEvent(original),
+    original,
+    series: { event: series, date },
+  }
+}
+
+function openEdit(event: SchedulerEvent, occurrence?: string) {
   const original = storeEvent(event)
   if (!can('update', original)) return
   dialog.details = null
+  if (original.recurrence && occurrence) {
+    dialog.editScope = { event: original, date: occurrence }
+    return
+  }
+  dialog.editScope = null
   dialog.errors = null
   dialog.form = { mode: 'edit', draft: cloneEvent(original), original }
 }
@@ -555,12 +776,15 @@ async function saveForm(draft: SchedulerEventDraft) {
     end: restoreDateStyle(draft.end, form.original?.end ?? reference) ?? null,
   }
   const candidate = form.original ? mergeEvent(form.original, prepared as SchedulerEvent) : prepared
-  if (!pastAllowed(candidate)) {
-    dialog.errors = { start: [i18n.t('pastNotAllowed')] }
-    return
-  }
-  if (!overlapAllowed(candidate)) {
-    dialog.errors = { _form: [i18n.t('overlapNotAllowed')] }
+  const { series } = form
+  const shortened = series && withoutDate(series.event, series.date)
+  const refused = placementErrors(candidate, {
+    original: form.original,
+    // The changed date no longer clashes with its own series.
+    events: shortened && store.events.value.map((e) => (e.id === shortened.id ? shortened : e)),
+  })
+  if (refused) {
+    dialog.errors = refused
     return
   }
   dialog.saving = true
@@ -572,10 +796,31 @@ async function saveForm(draft: SchedulerEventDraft) {
         emit('event-create', { event: res.event, source: 'form' })
         liveMessage.value = `${res.event.title} ✓`
         closeForm()
+        void warnHours(res.event)
       } else
         dialog.errors = res.error?.validationErrors ?? {
           _form: [res.error?.message ?? i18n.t('errorGeneric')],
         }
+    } else if (series && shortened) {
+      const { failed, created } = await store.applyMany(
+        [],
+        [{ next: shortened, previous: series.event }],
+        [candidate as SchedulerEvent],
+      )
+      if (failed.size) {
+        // Never leave the date missing or booked twice: take back the half that worked.
+        await nextTick()
+        if (created[0]) await store.applyMany(created, [])
+        else if (!failed.has(shortened.id))
+          await store.applyMany([], [{ next: series.event, previous: shortened }])
+        dialog.errors = { _form: [i18n.t('errorGeneric')] }
+        return
+      }
+      emit('event-update', { event: shortened, oldEvent: series.event, source: 'occurrence' })
+      emit('event-create', { event: created[0]!, source: 'occurrence' })
+      liveMessage.value = `${created[0]!.title} ✓`
+      closeForm()
+      void warnHours(created[0]!, form.original)
     } else if (form.original) {
       const next = mergeEvent(form.original, prepared as SchedulerEvent)
       const res = await store.update(next, form.original)
@@ -583,6 +828,7 @@ async function saveForm(draft: SchedulerEventDraft) {
         emit('event-update', { event: res.event, oldEvent: form.original, source: 'form' })
         liveMessage.value = `${res.event.title} ✓`
         closeForm()
+        void warnHours(res.event, form.original)
       } else
         dialog.errors = res.error?.validationErrors ?? {
           _form: [res.error?.message ?? i18n.t('errorGeneric')],
@@ -593,12 +839,118 @@ async function saveForm(draft: SchedulerEventDraft) {
   }
 }
 
-function requestDelete(event: SchedulerEvent) {
+// ---- short message with undo ------------------------------------------------
+interface Notice {
+  text: string
+  warning?: boolean
+  undo?: boolean
+}
+const notice = ref<Notice | null>(null)
+let noticeTimer: ReturnType<typeof setTimeout> | undefined
+let undoAction: (() => Promise<boolean>) | null = null
+function showNotice(next: Notice) {
+  clearTimeout(noticeTimer)
+  // A warning must not take away the chance to undo.
+  notice.value = { ...next, undo: next.undo || (next.warning && Boolean(undoAction)) }
+  noticeTimer = setTimeout(closeNotice, 8000)
+}
+function closeNotice() {
+  clearTimeout(noticeTimer)
+  notice.value = null
+  undoAction = null
+}
+onBeforeUnmount(() => clearTimeout(noticeTimer))
+
+interface UndoSteps {
+  /** Deleted events to bring back. */
+  restore?: readonly SchedulerEvent[]
+  /** Changed events to set back. */
+  revert?: ReadonlyArray<{ next: SchedulerEvent; previous: SchedulerEvent }>
+  /** Added events to take away. */
+  remove?: readonly SchedulerEvent[]
+}
+function offerUndo(text: string, steps: UndoSteps) {
+  if (!config.value.interactions.undo) return false
+  undoAction = async () => {
+    const present = new Set(store.events.value.map((e) => e.id))
+    const revert = (steps.revert ?? [])
+      .filter((u) => present.has(u.next.id))
+      .map((u) => ({ next: u.previous, previous: u.next }))
+    const remove = (steps.remove ?? []).filter((e) => present.has(e.id))
+    const restore = (steps.restore ?? []).filter((e) => !present.has(e.id))
+    const { failed, created } = await store.applyMany(remove, revert, restore, true)
+    for (const event of remove) if (!failed.has(event.id)) emit('event-delete', { event })
+    for (const { next, previous } of revert)
+      if (!failed.has(next.id))
+        emit('event-update', { event: next, oldEvent: previous, source: 'undo' })
+    for (const event of created) emit('event-create', { event, source: 'undo' })
+    return failed.size === 0
+  }
+  showNotice({ text, undo: true })
+  return true
+}
+async function undo(): Promise<boolean> {
+  const action = undoAction
+  if (!action) return false
+  closeNotice()
+  const ok = await action()
+  if (ok) showNotice({ text: i18n.t('undone') })
+  return ok
+}
+
+// ---- delete -----------------------------------------------------------------
+function requestDelete(event: SchedulerEvent, occurrence?: string) {
   const target = storeEvent(event)
   if (!can('delete', target)) return
-  if (config.value.interactions.confirmDelete && builtIn.value) dialog.confirm = target
+  const date = target.recurrence ? occurrence : undefined
+  // With a single date of a series there is always a choice to make.
+  if (builtIn.value && (date || config.value.interactions.confirmDelete))
+    dialog.confirm = { event: target, date, scope: date ? 'one' : 'all' }
   else void doDelete(target)
 }
+const seriesScopes = computed(() => {
+  const date = dialog.confirm?.date
+  if (!date) return []
+  return [
+    { value: 'one', label: i18n.t('onlyThisDate', { date: shortDate(date) }) },
+    { value: 'following', label: i18n.t('thisAndFollowing', { date: shortDate(date) }) },
+    { value: 'all', label: i18n.t('wholeSeries') },
+  ]
+})
+function confirmDelete() {
+  const c = dialog.confirm
+  if (!c) return
+  if (c.date && c.scope !== 'all') void cancelOccurrence(c.event, c.date, c.scope)
+  else void doDelete(c.event)
+}
+
+async function cancelOccurrence(
+  event: SchedulerEvent,
+  date: string,
+  scope: 'one' | 'following',
+): Promise<boolean> {
+  dialog.confirm = null
+  dialog.details = null
+  const series = storeEvent(event)
+  if (!occurrenceEvent(series, date)) return false
+  const next: SchedulerEvent =
+    scope === 'one'
+      ? withoutDate(series, date)
+      : { ...series, recurrence: { ...series.recurrence!, endRecur: date } }
+  // Nothing left of the series.
+  if (!firstInstance(next, normalizeOptions())) return doDelete(series)
+  const res = await store.update(next, series)
+  if (res.ok && res.event) {
+    emit('event-update', { event: res.event, oldEvent: series, source: 'occurrence' })
+    liveMessage.value = `${series.title} ✕`
+    offerUndo(i18n.t('deletedCount', { count: shortDate(date) }), {
+      revert: [{ next: res.event, previous: series }],
+    })
+  }
+  return res.ok
+}
+const shortDate = (date: string) =>
+  engine.formatters.value.fullDate(dayFromString(date) ?? engine.state.today)
 
 async function doDelete(event: SchedulerEvent): Promise<boolean> {
   dialog.confirm = null
@@ -607,6 +959,7 @@ async function doDelete(event: SchedulerEvent): Promise<boolean> {
   if (res.ok) {
     emit('event-delete', { event })
     liveMessage.value = `${event.title} ✕`
+    offerUndo(i18n.t('deletedCount', { count: 1 }), { restore: [event] })
   }
   return res.ok
 }
@@ -652,6 +1005,11 @@ async function removeResourceEvents(
   for (const { next, previous } of updates)
     emit('event-update', { event: next, oldEvent: previous, source: 'bulk' })
   emit('events-delete', payload)
+  if (events.length + updates.length)
+    offerUndo(i18n.t('deletedCount', { count: events.length + updates.length }), {
+      restore: events,
+      revert: updates,
+    })
   liveMessage.value = `${events.length + updates.length} ✕`
   return payload
 }
@@ -666,6 +1024,209 @@ async function confirmBulkDelete() {
     dialog.saving = false
     dialog.bulk = null
   }
+}
+
+// ---- copy a week ------------------------------------------------------------
+const sourceWeek = computed(() => weekStartOf(engine.state.anchor))
+/** With a data provider only the visible range is loaded, so the whole week must be visible. */
+const weekLoaded = computed(
+  () =>
+    !props.dataProvider?.fetchEvents ||
+    (engine.range.value.activeStart <= sourceWeek.value &&
+      engine.range.value.activeEnd >= sourceWeek.value + 7),
+)
+const sameBooking = (inst: EventInstance) =>
+  JSON.stringify([inst.event.title, inst.start, inst.end, getEventResourceIds(inst.event)])
+
+function planWeekCopy(date: string): { events: SchedulerEvent[]; skipped: number } {
+  const day = dayFromString(date)
+  const events: SchedulerEvent[] = []
+  if (day === null) return { events, skipped: 0 }
+  const from = sourceWeek.value
+  const delta = { days: weekStartOf(day) - from, minutes: 0 }
+  const o = normalizeOptions()
+  const existing = new Set(
+    engine.normalizer
+      .normalize(store.events.value, from + delta.days, from + delta.days + 7, o)
+      .map(sameBooking),
+  )
+  const adjust = config.value.interactions.copyEvent
+  let skipped = 0
+  if (!delta.days) return { events, skipped }
+  for (const inst of engine.normalizer.normalize(filteredEvents.value, from, from + 7, o)) {
+    const { event } = inst
+    // Repeating events are in the other week anyway; background blocks are not bookings.
+    if (inst.recurring || inst.startDay < from || isInactive(event)) continue
+    if (event.display === 'background' || event.display === 'inverse-background') continue
+    const moved = { ...moveEvent(event, inst, delta, { kind: 'delta' }, o), id: generateId() }
+    const copy = adjust ? adjust(cloneEvent(moved), event) : moved
+    if (!copy) continue
+    const target = engine.normalizer.one(copy, o)
+    if (!target || existing.has(sameBooking(target)) || !placementAllowed(copy)) skipped++
+    else events.push(copy)
+  }
+  return { events, skipped }
+}
+const copyPlan = computed(() => (dialog.copyWeek ? planWeekCopy(dialog.copyWeek.date) : null))
+
+function openCopyWeek() {
+  dialog.copyWeek = { date: dayToString(sourceWeek.value + 7) }
+}
+
+async function addMany(events: SchedulerEvent[], skipped: number, source: 'copy' | 'import') {
+  const { created } = await store.applyMany([], [], events)
+  const payload: SchedulerEventsCreatePayload = {
+    events: created,
+    skipped: skipped + events.length - created.length,
+  }
+  for (const event of created) emit('event-create', { event, source })
+  if (source === 'copy') emit('week-copy', payload)
+  else emit('events-import', payload)
+  const text = i18n.t('createdCount', { count: created.length })
+  liveMessage.value = text
+  const warning = await checkHours(created)
+  const message = warning ? `${text}. ${warning}` : text
+  if (!created.length || !offerUndo(message, { remove: created })) showNotice({ text: message })
+  return payload
+}
+
+async function copyWeek(date: string): Promise<SchedulerEventsCreatePayload | null> {
+  if (!can('create') || !weekLoaded.value || dialog.saving) return null
+  const plan = planWeekCopy(date)
+  dialog.saving = true
+  try {
+    return await addMany(plan.events, plan.skipped, 'copy')
+  } finally {
+    dialog.saving = false
+    dialog.copyWeek = null
+  }
+}
+
+// ---- import, export, print --------------------------------------------------
+const transferLabels = computed<TransferLabels>(() => ({
+  title: i18n.t('fieldTitle'),
+  resource: i18n.t('fieldResource'),
+  date: i18n.t('columnDate'),
+  start: i18n.t('fieldStart'),
+  end: i18n.t('fieldEnd'),
+  status: i18n.t('fieldStatus'),
+  category: i18n.t('fieldCategory'),
+  location: i18n.t('fieldLocation'),
+  description: i18n.t('fieldDescription'),
+  repeat: i18n.t('columnRepeat'),
+  repeatUntil: i18n.t('columnRepeatUntil'),
+  hours: i18n.t('columnHours'),
+}))
+const importResources = computed(() => [
+  { value: '', label: i18n.t('unassigned') },
+  ...resourceStore.resources.value.map((r) => ({
+    value: r.id,
+    label: r.title,
+    color: r.color,
+    disabled: r.available === false,
+  })),
+])
+
+function checkImport(rows: SchedulerCell[][], resourceId: string) {
+  const { drafts, problems } = rowsToDrafts(rows, {
+    resources: resourceStore.resources.value,
+    labels: transferLabels.value,
+    extraColumns: config.value.transfer.extraColumns,
+    statuses: config.value.statuses,
+    categories: config.value.categories,
+    fallbackResourceId: resourceId || undefined,
+    required: config.value.eventForm.required,
+    text: {
+      noColumns: i18n.t('importNoColumns'),
+      badDate: i18n.t('importBadDate'),
+      badTime: i18n.t('importBadTime'),
+      badRepeat: i18n.t('importBadRepeat'),
+      required: (field) => `${field}: ${i18n.t('required')}`,
+      unknownResource: (name) => i18n.t('importUnknownResource', { name }),
+      unavailable: (name) => `${name}: ${i18n.t('unavailable')}`,
+    },
+  })
+  const o = normalizeOptions()
+  const reference = store.events.value[0]?.start
+  // Rows are also checked against each other.
+  const events = [...store.events.value]
+  const keyOf = (event: SchedulerEvent) => {
+    const inst = firstInstance(event, o)
+    return inst && `${sameBooking(inst)}${event.recurrence?.frequency ?? ''}`
+  }
+  const known = new Set(events.map(keyOf))
+  const ready: SchedulerEventDraft[] = []
+  const refused: ImportProblem[] = [...problems]
+  for (const { row, draft } of drafts) {
+    const event = {
+      ...draft,
+      id: generateId(),
+      start: restoreDateStyle(draft.start, reference),
+      end: restoreDateStyle(draft.end, reference),
+    } as SchedulerEvent
+    const key = keyOf(event)
+    const errors = known.has(key) ? null : placementErrors(event, { events })
+    if (known.has(key)) refused.push({ row, message: i18n.t('importDuplicate') })
+    else if (errors) refused.push({ row, message: Object.values(errors).flat().join(' ') })
+    else {
+      known.add(key)
+      events.push(event)
+      ready.push(event)
+    }
+  }
+  return { drafts: ready, problems: refused.sort((a, b) => a.row - b.row) }
+}
+
+async function runImport(drafts: SchedulerEventDraft[], skipped: number) {
+  if (!can('create') || dialog.saving) return
+  dialog.saving = true
+  try {
+    await addMany(drafts as SchedulerEvent[], skipped, 'import')
+  } finally {
+    dialog.saving = false
+    dialog.import = false
+  }
+}
+
+function saveTable(name: string, rows: SchedulerCell[][], format: 'csv' | 'xlsx') {
+  if (format === 'csv') downloadFile(`${name}.csv`, toCsv(rows), 'text/csv;charset=utf-8')
+  else
+    downloadFile(
+      `${name}.xlsx`,
+      writeXlsx(rows),
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+}
+function downloadExample(format: 'csv' | 'xlsx') {
+  const rows = templateRows(engine.state.today, {
+    labels: transferLabels.value,
+    extraColumns: config.value.transfer.extraColumns,
+    resourceTitles: resourceStore.resources.value
+      .filter((r) => r.available !== false)
+      .map((r) => r.title),
+    status: config.value.statuses[0]?.label,
+    category: config.value.categories[0]?.label,
+  })
+  saveTable(`${config.value.transfer.fileName}-example`, rows, format)
+}
+const visibleRows = () =>
+  instancesToRows(engine.normalize(filteredEvents.value), {
+    zone: engine.zone.value,
+    labels: transferLabels.value,
+    extraColumns: config.value.transfer.extraColumns,
+    resourceTitle: (id) => resourceStore.byId.value.get(id)?.title ?? id,
+    statusLabel: (value) => statusMap.value.get(value)?.label ?? value,
+    categoryLabel: (value) =>
+      config.value.categories.find((c) => c.value === value)?.label ?? value,
+  })
+function exportEvents(format: 'csv' | 'xlsx') {
+  dialog.export = false
+  const name = `${config.value.transfer.fileName}-${dayToString(engine.state.currentStart)}`
+  saveTable(name, visibleRows(), format)
+}
+function printEvents() {
+  dialog.export = false
+  printTable(toolbarTitle.value, visibleRows())
 }
 
 async function doDuplicate(event: SchedulerEvent): Promise<SchedulerEvent | null> {
@@ -683,7 +1244,10 @@ async function doDuplicate(event: SchedulerEvent): Promise<SchedulerEvent | null
     return null
   }
   const res = await store.create(draft)
-  if (res.ok && res.event) emit('event-create', { event: res.event, source: 'duplicate' })
+  if (res.ok && res.event) {
+    emit('event-create', { event: res.event, source: 'duplicate' })
+    void warnHours(res.event)
+  }
   return res.event
 }
 
@@ -749,7 +1313,10 @@ async function onEventChange(change: DragChange) {
   if (change.mode === 'resize') emit('event-resize', payload)
   else emit('event-drop', payload)
   const res = await store.update(change.next, original)
-  if (res.ok && res.event) emit('event-update', { ...payload, event: res.event })
+  if (res.ok && res.event) {
+    emit('event-update', { ...payload, event: res.event })
+    void warnHours(res.event, original)
+  }
 }
 
 useSchedulerInteractions({
@@ -831,6 +1398,11 @@ useSchedulerInteractions({
         liveMessage.value = i18n.t('pastNotAllowed')
         return
       }
+      const shortest = allDay ? undefined : addMinutesToInputValue(start, snapMinutes.value)
+      if (!hoursAllowed({ title: '', start, end: shortest, allDay, resourceId: hit.resourceId })) {
+        liveMessage.value = i18n.t('outsideHours')
+        return
+      }
       openCreate({
         start,
         end: allDay
@@ -846,6 +1418,7 @@ useSchedulerInteractions({
     if (res.ok && res.event) {
       emit('event-receive', { event: res.event, source: 'external' })
       emit('event-create', { event: res.event, source: 'external' })
+      void warnHours(res.event)
     }
   },
 })
@@ -853,6 +1426,10 @@ useSchedulerInteractions({
 // ---------------------------------------------------------------------------
 // Context for internal views
 // ---------------------------------------------------------------------------
+/** Date of an occurrence; its key is `id@YYYY-MM-DD`. */
+const occurrenceOf = (inst: EventInstance) =>
+  inst.recurring ? inst.key.slice(inst.event.id.length + 1) : undefined
+
 const ctx: SchedulerContext = {
   engine,
   config,
@@ -872,25 +1449,27 @@ const ctx: SchedulerContext = {
   onEventClick(inst, jsEvent) {
     if (!config.value.interactions.eventClick || inst.key === '__vsch_external__') return
     const event = storeEvent(inst.event)
-    emit('event-click', { event, jsEvent, view: viewInfo() })
+    const occurrence = occurrenceOf(inst)
+    emit('event-click', { event, occurrence, jsEvent, view: viewInfo() })
     if (!builtIn.value) return
     const action = config.value.interactions.eventClickAction
-    if (action === 'details') openDetails(event)
-    else if (action === 'edit') openEdit(event)
+    if (action === 'details') openDetails(event, occurrence)
+    else if (action === 'edit') openEdit(event, occurrence)
   },
   onEventDoubleClick(inst, jsEvent) {
     if (!config.value.interactions.eventDoubleClick) return
     const event = storeEvent(inst.event)
-    emit('event-dblclick', { event, jsEvent, view: viewInfo() })
+    const occurrence = occurrenceOf(inst)
+    emit('event-dblclick', { event, occurrence, jsEvent, view: viewInfo() })
     if (!builtIn.value) return
     const action = config.value.interactions.eventDoubleClickAction
-    if (action === 'edit') openEdit(event)
-    else if (action === 'details') openDetails(event)
+    if (action === 'edit') openEdit(event, occurrence)
+    else if (action === 'details') openDetails(event, occurrence)
   },
   onEventKeydown(inst, e) {
     if ((e.key === 'Delete' || e.key === 'Backspace') && builtIn.value) {
       e.preventDefault()
-      requestDelete(inst.event)
+      requestDelete(inst.event, occurrenceOf(inst))
     }
   },
   onMoreClick(day, list) {
@@ -902,6 +1481,7 @@ const ctx: SchedulerContext = {
     }
   },
   preventPast,
+  hoursOf,
   openResourceDelete: (resource) => (dialog.bulk = { resource, scope: 'upcoming' }),
   openResourceNote,
   navigateToDay(day) {
@@ -1061,6 +1641,8 @@ const hiddenItems = computed(() => {
   if (!props.dataProvider?.fetchEvents) hidden.push('refresh')
   if (config.value.views.length < 2) hidden.push('viewSwitcher')
   if (!resourceStore.resources.value.length) hidden.push('resourceSelect')
+  if (!can('create')) hidden.push('import')
+  if (!can('create') || !weekLoaded.value) hidden.push('copyWeek')
   return hidden
 })
 const switcherMode = computed(() => {
@@ -1080,6 +1662,10 @@ const customToolbarItems = computed(() => {
     'create',
     'sidebarToggle',
     'refresh',
+    'resourceSelect',
+    'copyWeek',
+    'import',
+    'export',
   ])
   const { start, center, end } = config.value.toolbar.layout
   return [...start, ...center, ...end].filter((i) => !builtin.has(i))
@@ -1188,6 +1774,27 @@ const mainStyle = computed(() => {
 // ---------------------------------------------------------------------------
 // Details helpers
 // ---------------------------------------------------------------------------
+function repeatText(event: SchedulerEvent): string {
+  const r = event.recurrence!
+  const count = Math.max(1, Math.floor(r.interval ?? 1))
+  if (r.frequency === 'daily')
+    return count === 1 ? i18n.t('everyDay') : i18n.t('everyNDays', { count })
+  if (r.frequency === 'monthly') {
+    const start = parseDay(r.startRecur ?? event.start, engine.zone.value)
+    const day = start === null ? '' : ymdFromDay(start).day
+    return count === 1 ? i18n.t('everyMonth', { day }) : i18n.t('everyNMonths', { count, day })
+  }
+  const weekday = new Intl.DateTimeFormat(i18n.intlLocale.value, {
+    weekday: 'short',
+    timeZone: 'UTC',
+  })
+  const days = [...(r.daysOfWeek ?? [])]
+    .sort()
+    // 1 January 2023 was a Sunday.
+    .map((d) => i18n.messages.value.dayNames?.[d] ?? weekday.format(Date.UTC(2023, 0, 1 + d)))
+    .join(', ')
+  return count === 1 ? i18n.t('repeatsEvery', { days }) : i18n.t('everyNWeeks', { count, days })
+}
 const detailsWhen = computed(() => {
   const e = dialog.details
   if (!e) return ''
@@ -1197,17 +1804,12 @@ const detailsWhen = computed(() => {
   })
   const f = engine.formatters.value
   if (e.recurrence) {
-    const first = firstInstance(e, normalizeOptions())
-    const weekday = new Intl.DateTimeFormat(i18n.intlLocale.value, {
-      weekday: 'short',
-      timeZone: 'UTC',
-    })
-    const days = [...e.recurrence.daysOfWeek]
-      .sort()
-      // 1 January 2023 was a Sunday.
-      .map((d) => i18n.messages.value.dayNames?.[d] ?? weekday.format(Date.UTC(2023, 0, 1 + d)))
-    const text = i18n.t('repeatsEvery', { days: days.join(', ') })
-    return first && !first.allDay ? `${text} · ${f.time(first.start)} – ${f.time(first.end)}` : text
+    const single = dialog.occurrence ? occurrenceEvent(e, dialog.occurrence) : null
+    const shown = firstInstance(single ?? e, normalizeOptions())
+    const parts = [repeatText(e)]
+    if (shown && !shown.allDay) parts.unshift(`${f.time(shown.start)} – ${f.time(shown.end)}`)
+    if (shown && single) parts.unshift(f.fullDate(shown.startDay))
+    return parts.join(' · ')
   }
   if (!inst) return toInputValue(e.start, Boolean(e.allDay))
   if (inst.allDay) {
@@ -1278,6 +1880,17 @@ const exposed: SchedulerExpose = {
     return event ? doDelete(event) : false
   },
   removeResourceEvents: (resourceId, options) => removeResourceEvents(resourceId, options?.scope),
+  cancelOccurrence: async (id, date, scope = 'one') => {
+    const event = findById(store.events.value, id)
+    return event?.recurrence ? cancelOccurrence(event, date, scope) : false
+  },
+  undo,
+  copyWeek,
+  exportEvents,
+  print: printEvents,
+  openImportDialog: () => {
+    if (can('create')) dialog.import = true
+  },
   duplicateEvent: async (id) => {
     const event = findById(store.events.value, id)
     return event ? doDuplicate(event) : null
@@ -1327,6 +1940,10 @@ const exposed: SchedulerExpose = {
     dialog.more = null
     dialog.bulk = null
     dialog.filters = false
+    dialog.editScope = null
+    dialog.copyWeek = null
+    dialog.import = false
+    dialog.export = false
     closeForm()
   },
   getLoadStatus: () => store.status.value,
@@ -1387,6 +2004,9 @@ defineExpose(exposed)
         @toggle-sidebar="toggleSidebar"
         @toggle-filters="dialog.filters = !dialog.filters"
         @refresh="store.refetch()"
+        @copy-week="openCopyWeek"
+        @import="dialog.import = true"
+        @export="dialog.export = true"
       >
         <template v-if="$slots.toolbarStart" #start
           ><slot name="toolbarStart" v-bind="toolbarSlotProps"
@@ -1505,8 +2125,8 @@ defineExpose(exposed)
           !!dialog.details && can('update', dialog.details) && config.statuses.length > 0
         "
         @close="dialog.details = null"
-        @edit="dialog.details && openEdit(dialog.details)"
-        @delete="dialog.details && requestDelete(dialog.details)"
+        @edit="dialog.details && openEdit(dialog.details, dialog.occurrence)"
+        @delete="dialog.details && requestDelete(dialog.details, dialog.occurrence)"
         @duplicate="dialog.details && doDuplicate(dialog.details)"
         @status="dialog.details && changeStatus(dialog.details, $event)"
       >
@@ -1564,11 +2184,19 @@ defineExpose(exposed)
         :close-label="i18n.t('close')"
         @close="dialog.confirm = null"
       >
-        <p>
+        <div v-if="dialog.confirm?.date" class="vsch-bulk">
+          <label v-for="scope in seriesScopes" :key="scope.value" class="vsch-check">
+            <input v-model="dialog.confirm.scope" type="radio" :value="scope.value" />
+            <span>{{ scope.label }}</span>
+          </label>
+        </div>
+        <p v-else>
           {{
             i18n.t(
-              dialog.confirm?.recurrence ? 'confirmDeleteSeriesMessage' : 'confirmDeleteMessage',
-              { title: dialog.confirm?.title || i18n.t('untitled') },
+              dialog.confirm?.event.recurrence
+                ? 'confirmDeleteSeriesMessage'
+                : 'confirmDeleteMessage',
+              { title: dialog.confirm?.event.title || i18n.t('untitled') },
             )
           }}
         </p>
@@ -1581,13 +2209,159 @@ defineExpose(exposed)
             type="button"
             class="vsch-btn vsch-btn--danger"
             data-action="confirm-delete"
-            @click="dialog.confirm && doDelete(dialog.confirm)"
+            @click="confirmDelete"
           >
             {{ i18n.t('delete') }}
           </button>
         </template>
       </SchedulerDialog>
     </template>
+
+    <SchedulerDialog
+      :open="!!dialog.editScope"
+      size="sm"
+      :title="i18n.t('editSeriesTitle')"
+      :close-label="i18n.t('close')"
+      @close="dialog.editScope = null"
+    >
+      <div v-if="dialog.editScope" class="vsch-choices">
+        <button
+          type="button"
+          class="vsch-btn"
+          data-action="edit-one"
+          autofocus
+          @click="openEditOccurrence(dialog.editScope.event, dialog.editScope.date)"
+        >
+          {{ i18n.t('onlyThisDate', { date: shortDate(dialog.editScope.date) }) }}
+        </button>
+        <button
+          type="button"
+          class="vsch-btn"
+          data-action="edit-series"
+          @click="openEdit(dialog.editScope.event)"
+        >
+          {{ i18n.t('wholeSeries') }}
+        </button>
+      </div>
+    </SchedulerDialog>
+
+    <SchedulerDialog
+      :open="!!dialog.copyWeek"
+      size="sm"
+      :title="i18n.t('copyWeek')"
+      :close-label="i18n.t('close')"
+      :dismissible="!dialog.saving"
+      @close="!dialog.saving && (dialog.copyWeek = null)"
+    >
+      <div v-if="dialog.copyWeek && copyPlan" class="vsch-bulk">
+        <label class="vsch-label" for="vsch-copy-week">{{
+          i18n.t('copyWeekTo', {
+            week: engine.formatters.value.rangeTitle(sourceWeek, sourceWeek + 7),
+          })
+        }}</label>
+        <input
+          id="vsch-copy-week"
+          v-model="dialog.copyWeek.date"
+          class="vsch-input"
+          type="date"
+          autofocus
+        />
+        <div role="status">
+          <p>{{ i18n.t('copyCount', { count: copyPlan.events.length }) }}</p>
+          <p v-if="copyPlan.skipped" class="vsch-bulk__skipped">
+            {{ i18n.t('copySkipped', { count: copyPlan.skipped }) }}
+          </p>
+        </div>
+      </div>
+      <template #footer>
+        <span class="vsch-spacer" />
+        <button
+          type="button"
+          class="vsch-btn"
+          :disabled="dialog.saving"
+          @click="dialog.copyWeek = null"
+        >
+          {{ i18n.t('cancel') }}
+        </button>
+        <button
+          type="button"
+          class="vsch-btn vsch-btn--primary"
+          data-action="confirm-copy-week"
+          :disabled="dialog.saving || !copyPlan?.events.length"
+          @click="dialog.copyWeek && copyWeek(dialog.copyWeek.date)"
+        >
+          {{ i18n.t('copyWeek') }}
+        </button>
+      </template>
+    </SchedulerDialog>
+
+    <SchedulerImportDialog
+      :open="dialog.import"
+      :resources="importResources"
+      :resource-id="selectedResource"
+      :saving="dialog.saving"
+      :check="checkImport"
+      @close="dialog.import = false"
+      @example="downloadExample"
+      @import="runImport"
+    />
+
+    <SchedulerDialog
+      :open="dialog.export"
+      size="sm"
+      :title="i18n.t('export')"
+      :close-label="i18n.t('close')"
+      @close="dialog.export = false"
+    >
+      <div class="vsch-choices">
+        <button
+          type="button"
+          class="vsch-btn"
+          data-action="export-xlsx"
+          autofocus
+          @click="exportEvents('xlsx')"
+        >
+          {{ i18n.t('exportExcel') }}
+        </button>
+        <button
+          type="button"
+          class="vsch-btn"
+          data-action="export-csv"
+          @click="exportEvents('csv')"
+        >
+          {{ i18n.t('exportCsv') }}
+        </button>
+        <button type="button" class="vsch-btn" data-action="print" @click="printEvents">
+          {{ i18n.t('print') }}
+        </button>
+      </div>
+    </SchedulerDialog>
+
+    <div
+      v-if="notice"
+      class="vsch-notice"
+      :class="{ 'vsch-notice--warning': notice.warning }"
+      role="status"
+    >
+      <span>{{ notice.text }}</span>
+      <button
+        v-if="notice.undo"
+        type="button"
+        class="vsch-notice__action"
+        data-action="undo"
+        @click="undo"
+      >
+        {{ i18n.t('undo') }}
+      </button>
+      <button
+        type="button"
+        class="vsch-notice__close"
+        :aria-label="i18n.t('close')"
+        @click="closeNotice"
+      >
+        <SchedulerIcon name="close" :size="14" />
+      </button>
+    </div>
 
     <SchedulerDialog
       :open="!!dialog.bulk"

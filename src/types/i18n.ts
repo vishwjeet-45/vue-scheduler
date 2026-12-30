@@ -87,6 +87,56 @@ export interface SchedulerMessages {
   deleteUpcoming: string
   deleteEverything: string
   deleteSkipped: string
+  repeatEvery: string
+  repeatDays: string
+  repeatWeeks: string
+  repeatMonths: string
+  repeatMonthlyHint: string
+  everyDay: string
+  everyNDays: string
+  everyNWeeks: string
+  everyMonth: string
+  everyNMonths: string
+  onlyThisDate: string
+  thisAndFollowing: string
+  wholeSeries: string
+  editSeriesTitle: string
+  undo: string
+  deletedCount: string
+  undone: string
+  outsideHours: string
+  hoursExceeded: string
+  hoursBooked: string
+  copyWeek: string
+  copyWeekTo: string
+  copyCount: string
+  copySkipped: string
+  createdCount: string
+  import: string
+  importHint: string
+  importFile: string
+  importResource: string
+  exampleCsv: string
+  exampleExcel: string
+  importReady: string
+  importProblems: string
+  importRow: string
+  importNoColumns: string
+  importBadDate: string
+  importBadTime: string
+  importBadRepeat: string
+  importUnknownResource: string
+  importDuplicate: string
+  importFailed: string
+  importTooLarge: string
+  export: string
+  exportCsv: string
+  exportExcel: string
+  print: string
+  columnDate: string
+  columnHours: string
+  columnRepeat: string
+  columnRepeatUntil: string
   validationFailed: string
   /** Optional custom month names (12, January first). Overrides Intl names in titles. */
   monthNames?: string[]

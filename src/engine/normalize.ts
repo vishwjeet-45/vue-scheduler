@@ -1,13 +1,16 @@
-import type { SchedulerDateInput, SchedulerEvent } from '../types/events'
+import type { SchedulerDateInput, SchedulerEvent, SchedulerRecurrence } from '../types/events'
 import { isDateOnly, parseIso } from '../utils/date'
 import {
+  addMonths,
   dayFromString,
   dayToString,
   dowOf,
   instantOf,
   parseTimeOfDay,
+  startOfWeek,
   startOfDayInstant,
   wallPointOf,
+  ymdFromDay,
   type DayNumber,
   type WallPoint,
 } from './days'
@@ -157,6 +160,28 @@ export function normalizeSingle(event: SchedulerEvent, o: NormalizeOptions): Eve
   return buildTimed(event, event.id, start, end, o.zone, false)
 }
 
+const intervalOf = (r: SchedulerRecurrence) => Math.max(1, Math.floor(r.interval ?? 1))
+
+/** Whether the rule matches `day`, counting intervals from `anchor`. */
+function recursOn(r: SchedulerRecurrence, day: DayNumber, anchor: DayNumber): boolean {
+  const every = intervalOf(r)
+  if (r.frequency === 'daily') return (day - anchor) % every === 0
+  if (r.frequency === 'monthly') {
+    const a = ymdFromDay(anchor)
+    const b = ymdFromDay(day)
+    const months = (b.year - a.year) * 12 + b.month - a.month
+    return months % every === 0 && day === addMonths(anchor, months)
+  }
+  if (!r.daysOfWeek?.includes(dowOf(day))) return false
+  return every === 1 || ((startOfWeek(day, 1) - startOfWeek(anchor, 1)) / 7) % every === 0
+}
+
+/** Days that certainly contain the next occurrence, if there is one. */
+export function recurrenceHorizon(r: SchedulerRecurrence): number {
+  const unit = r.frequency === 'daily' ? 1 : r.frequency === 'monthly' ? 31 : 7
+  return unit * intervalOf(r) * ((r.exdates?.length ?? 0) + 2) + 8
+}
+
 /** Occurrences of a recurring event within [fromDay, toDay). */
 export function expandRecurrence(
   event: SchedulerEvent,
@@ -165,8 +190,14 @@ export function expandRecurrence(
   o: NormalizeOptions,
 ): EventInstance[] {
   const r = event.recurrence
-  if (!r || !r.daysOfWeek?.length) return []
-  const first = r.startRecur !== undefined ? parseDay(r.startRecur, o.zone) : null
+  if (!r) return []
+  const weekly = r.frequency === undefined || r.frequency === 'weekly'
+  const anchor = parseDay(r.startRecur ?? event.start, o.zone)
+  const counted = !weekly || intervalOf(r) > 1
+  if (counted && anchor === null) return []
+  // A plain weekly rule without `startRecur` has no beginning.
+  const first = r.startRecur !== undefined || counted ? anchor : null
+  const skipped = new Set(r.exdates)
   const last = r.endRecur !== undefined ? parseDay(r.endRecur, o.zone) : null
   const startTime = r.startTime ? parseTimeOfDay(r.startTime) : null
   const allDay = event.allDay ?? startTime === null
@@ -178,8 +209,10 @@ export function expandRecurrence(
     d < toDay && (last === null || d < last);
     d++
   ) {
-    if (!r.daysOfWeek.includes(dowOf(d))) continue
-    const key = `${event.id}@${dayToString(d)}`
+    if (!recursOn(r, d, anchor ?? 0)) continue
+    const date = dayToString(d)
+    if (skipped.has(date)) continue
+    const key = `${event.id}@${date}`
     if (allDay || startTime === null) {
       if (d >= fromDay) out.push(buildAllDay(event, key, d, d + 1, o.zone, true))
       continue

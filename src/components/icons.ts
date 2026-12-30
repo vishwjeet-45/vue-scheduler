@@ -28,6 +28,9 @@ const paths: Record<string, string[]> = {
   ],
   alert: ['M10 3.5l7 12.5H3L10 3.5zM10 8.5v3M10 14h.01'],
   chevronDown: ['M5 7.5l5 5 5-5'],
+  copyWeek: ['M3.5 5h8v8h-8zM14 7.5h2.5v9h-9V15M6 9h3'],
+  import: ['M10 3v9M6.5 8.5L10 12l3.5-3.5M4 14v3h12v-3'],
+  export: ['M10 12V3M6.5 6.5L10 3l3.5 3.5M4 14v3h12v-3'],
   note: ['M5 3.5h7l3 3v10H5zM12 3.5v3h3M7.5 10h5M7.5 13h3.5'],
 }
 

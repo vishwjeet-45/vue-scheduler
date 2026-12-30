@@ -21,6 +21,8 @@ export interface SchedulerResource<TMeta extends SchedulerMeta = SchedulerMeta> 
   parentId?: string
   /** Resource-specific working hours (shaded in resource and timeline views). */
   businessHours?: SchedulerBusinessHours | SchedulerBusinessHours[]
+  /** Most hours per week; more only gives a warning. Overrides `resources.maxWeeklyHours`. */
+  maxWeeklyHours?: number
   /** Whether the resource can currently accept new events. Defaults to `true`. */
   available?: boolean
   /** Free-text note for this row, shown on hover (enable with `resources.notes`). */

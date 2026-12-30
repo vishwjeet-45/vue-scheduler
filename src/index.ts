@@ -110,6 +110,8 @@ export {
   type SchedulerConfigIssue,
 } from './utils/validation'
 export { toInputValue, formatDateTime, isValidTimeZone, parseIso } from './utils/date'
+export { parseCsv, toCsv, type SchedulerCell } from './utils/csv'
+export { readXlsx, writeXlsx } from './utils/xlsx'
 export { createDefaultConfig } from './core/defaults'
 
 // Types

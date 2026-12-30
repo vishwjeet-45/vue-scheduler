@@ -44,10 +44,10 @@ makes the current view controlled.
 | Key | Default | Description |
 | --- | --- | --- |
 | `show` | `true` | Show the toolbar |
-| `layout` | `{ start: ['sidebarToggle','prev','next','today','title'], center: [], end: ['search','datePicker','viewSwitcher','create'] }` | Item order and position. Built-in items: `prev`, `next`, `today`, `title`, `datePicker`, `search`, `filters`, `viewSwitcher`, `create`, `sidebarToggle`, `refresh`, `resourceSelect` (dropdown showing all resources or one; hidden when there are no resources). Any other name renders the `toolbar-item-<name>` slot. |
+| `layout` | `{ start: ['sidebarToggle','prev','next','today','title'], center: [], end: ['search','datePicker','viewSwitcher','create'] }` | Item order and position. Built-in items: `prev`, `next`, `today`, `title`, `datePicker`, `search`, `filters`, `viewSwitcher`, `create`, `sidebarToggle`, `refresh`, `resourceSelect` (dropdown showing all resources or one; hidden when there are no resources), `copyWeek`, `import`, `export` (see [Import, export and print](events.md#import-export-and-print)). Any other name renders the `toolbar-item-<name>` slot. |
 | `buttons` | `{}` | Visibility switches, e.g. `{ today: false, search: false }` |
 | `labels` | `{}` | Label overrides, e.g. `{ today: 'Now', create: 'Book' }` |
-| `icons` | `{}` | Icon overrides for `prev`, `next`, `today`, `search`, `filters`, `create`, `sidebarToggle`, `refresh` — text/emoji or a Vue component |
+| `icons` | `{}` | Icon overrides for `prev`, `next`, `today`, `search`, `filters`, `create`, `sidebarToggle`, `refresh`, `copyWeek`, `import`, `export` — text/emoji or a Vue component |
 | `title` | — | Static title or `({ view, range, defaultTitle }) => string` |
 | `viewSwitcher` | `'auto'` | `'buttons'`, `'select'` or `'auto'` (select on mobile) |
 
@@ -120,6 +120,9 @@ Each switch is independent.
 | `externalDrop` | `false` | Accept elements made draggable with `useExternalDraggable` |
 | `preventPast` | `false` | Refuse new events in the past and moving events into the past. Does not apply to `addEvent()` / `updateEvent()` — validate on the server too |
 | `preventOverlap` | `false` | No two events may overlap (per resource). Per event: `overlap: false` |
+| `enforceBusinessHours` | `false` | Refuse events outside the working hours of their resource (`resource.businessHours`, else `calendar.businessHours`). Like `preventPast`, it covers the UI, not `addEvent()` / `updateEvent()` |
+| `undo` | `false` | Show a message with **Undo** for 8 seconds after deleting, copying a week or importing |
+| `copyEvent` | — | `(copy, original) => copy \| null` — adjust an event copied to another week, or leave it out |
 | `createOn` | `'select'` | Gesture that opens the create dialog: `'select'`, `'dateClick'`, `'both'`, `'none'` |
 | `eventClickAction` | `'details'` | `'details'`, `'edit'` or `'none'` |
 | `eventDoubleClickAction` | `'edit'` | `'edit'`, `'details'` or `'none'` |
@@ -132,7 +135,7 @@ Convenience props: `editable="false"` disables drag/resize/edit; `selectable="fa
 
 | Key | Default |
 | --- | --- |
-| `fields` (also available: `'recurrence'`, weekly repeat) | `['title','start','end','allDay','status','category','resource','location','description','color']` |
+| `fields` (also available: `'recurrence'`, daily / weekly / monthly repeat) | `['title','start','end','allDay','status','category','resource','location','description','color']` |
 | `required` | `['title','start']` |
 | `validate` | `(draft) => ({ field: ['message'] }) \| void` — extra client-side validation |
 
@@ -170,6 +173,22 @@ Used for colours, legend, badges, form selects and filters. Also available as pr
 | `areaHeaderText` | `'Resources'` (localized) | Timeline column header |
 | `areaWidth` | `'220px'` | Timeline resource column width |
 | `notes` | `false` | Note button on every resource row / column: click to write a note (`resource.note`), hover to read it. Emits `resource-note-change` and `update:resources` |
+| `showHours` | `false` | Show the booked hours of the displayed week(s) on every resource row / column |
+| `maxWeeklyHours` | — | Weekly limit for all resources; `resource.maxWeeklyHours` overrides it. Going over it shows a warning and emits `hours-exceeded`; it does not block |
+
+## `transfer`
+
+Import and export files, see [Import, export and print](events.md#import-export-and-print).
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `fileName` | `'schedule'` | File name without extension |
+| `extraColumns` | `[]` | Extra columns: `{ field, label, example? }`. `field` is stored in `extendedProps` |
+
+## `inactiveStatuses`
+
+Default `[]`. Statuses of events that no longer take up time, e.g. `['cancelled']`. They do not block other events, do
+not count as booked hours and are not copied to another week.
 
 ## `api`
 

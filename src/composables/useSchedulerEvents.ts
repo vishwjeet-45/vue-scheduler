@@ -237,29 +237,39 @@ export function useSchedulerEvents(o: EventStoreOptions) {
   }
 
   /**
-   * Delete and update many events with a single commit. With a provider every
-   * change is saved separately; the ones that fail are put back.
+   * Delete, update and create many events with a single commit. With a provider
+   * every change is saved separately; the ones that fail are put back.
    */
   async function applyMany(
     remove: readonly SchedulerEvent[],
     updates: ReadonlyArray<{ next: SchedulerEvent; previous: SchedulerEvent }>,
-  ): Promise<{ failed: Set<string> }> {
+    creates: readonly SchedulerEvent[] = [],
+    /** Send the ids of created events (restoring deleted ones) instead of letting the server choose. */
+    keepIds = false,
+  ): Promise<{ failed: Set<string>; created: SchedulerEvent[] }> {
     const provider = o.provider()
     const deleteFn = provider?.deleteEvent?.bind(provider)
     const updateFn = provider?.updateEvent?.bind(provider)
+    const createFn = provider?.createEvent?.bind(provider)
     const order = events.value.map((e) => e.id)
     const removed = new Set(remove.map((e) => e.id))
     const changed = new Map(updates.map((u) => [u.next.id, u.next]))
-    commit(events.value.filter((e) => !removed.has(e.id)).map((e) => changed.get(e.id) ?? e))
+    commit([
+      ...events.value.filter((e) => !removed.has(e.id)).map((e) => changed.get(e.id) ?? e),
+      ...creates,
+    ])
 
     const jobs: Array<{
-      previous: SchedulerEvent
+      id: string
+      /** Restored when saving fails; a created event has none and disappears. */
+      previous?: SchedulerEvent
       operation: SchedulerOperation
       run: (ctx: SchedulerRequestContext) => Promise<unknown>
     }> = []
     if (deleteFn)
       for (const previous of remove)
         jobs.push({
+          id: previous.id,
           previous,
           operation: 'deleteEvent',
           run: (ctx) => deleteFn(previous.id, ctx),
@@ -267,12 +277,25 @@ export function useSchedulerEvents(o: EventStoreOptions) {
     if (updateFn)
       for (const { next, previous } of updates)
         jobs.push({
+          id: previous.id,
           previous,
           operation: 'updateEvent',
           run: (ctx) => updateFn(next.id, next, ctx),
         })
-    const failed = new Map<string, SchedulerEvent>()
-    if (!jobs.length) return { failed: new Set() }
+    /** Created events as returned by the server, by local id. */
+    const saved = new Map<string, SchedulerEvent>()
+    if (createFn)
+      for (const event of creates)
+        jobs.push({
+          id: event.id,
+          operation: 'createEvent',
+          run: async (ctx) => {
+            const server = await createFn(keepIds ? event : { ...event, id: undefined }, ctx)
+            if (server) saved.set(event.id, mergeEvent(event, server))
+          },
+        })
+    const failed = new Map<string, SchedulerEvent | undefined>()
+    if (!jobs.length) return { failed: new Set(), created: [...creates] }
 
     const ctrl = new AbortController()
     mutationControllers.add(ctrl)
@@ -284,7 +307,7 @@ export function useSchedulerEvents(o: EventStoreOptions) {
         try {
           await job.run({ signal: ctrl.signal })
         } catch (e) {
-          failed.set(job.previous.id, job.previous)
+          failed.set(job.id, job.previous)
           const err = normalizeError(e)
           if (!err.isAborted) o.onError?.({ error: err, operation: job.operation })
         }
@@ -294,13 +317,17 @@ export function useSchedulerEvents(o: EventStoreOptions) {
     pendingMutations.value--
     mutationControllers.delete(ctrl)
 
-    if (failed.size) {
+    if (failed.size || saved.size) {
       const position = new Map(order.map((id, i) => [id, i]))
-      const rest = events.value.filter((e) => !failed.has(e.id))
+      const rest = events.value.filter((e) => !failed.has(e.id)).map((e) => saved.get(e.id) ?? e)
+      const restored = [...failed.values()].filter((e): e is SchedulerEvent => Boolean(e))
       const at = (e: SchedulerEvent) => position.get(e.id) ?? order.length
-      commit([...rest, ...failed.values()].sort((a, b) => at(a) - at(b)))
+      commit([...rest, ...restored].sort((a, b) => at(a) - at(b)))
     }
-    return { failed: new Set(failed.keys()) }
+    return {
+      failed: new Set(failed.keys()),
+      created: creates.filter((e) => !failed.has(e.id)).map((e) => saved.get(e.id) ?? e),
+    }
   }
 
   /** Dedicated operation if the provider has one, otherwise a regular update. */

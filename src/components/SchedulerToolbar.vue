@@ -77,6 +77,9 @@ const emit = defineEmits<{
   'toggle-filters': [anchor: HTMLElement]
   refresh: []
   'select-resource': [id: string]
+  'copy-week': []
+  import: []
+  export: []
 }>()
 
 const { t } = useLabels()
@@ -98,7 +101,15 @@ const resourceOptions = computed(() => [
 
 const label = (item: SchedulerBuiltinToolbarItem, fallback: string) =>
   props.labels[item] ?? fallback
-const BUILTIN = new Set([
+type Tool = 'copyWeek' | 'import' | 'export'
+const isTool = (item: SchedulerToolbarItem): item is Tool =>
+  item === 'copyWeek' || item === 'import' || item === 'export'
+function openTool(item: Tool) {
+  if (item === 'copyWeek') emit('copy-week')
+  else if (item === 'import') emit('import')
+  else emit('export')
+}
+const BUILTIN = new Set<string>([
   'prev',
   'next',
   'today',
@@ -111,6 +122,9 @@ const BUILTIN = new Set([
   'sidebarToggle',
   'refresh',
   'resourceSelect',
+  'copyWeek',
+  'import',
+  'export',
 ])
 </script>
 
@@ -235,6 +249,17 @@ const BUILTIN = new Set([
             <SchedulerIcon :icon="icons.create" name="create" />
             <span v-if="!compact">{{ label('create', t('createEvent')) }}</span>
             <span v-else class="vsch-sr-only">{{ label('create', t('createEvent')) }}</span>
+          </button>
+          <button
+            v-else-if="isTool(item)"
+            type="button"
+            class="vsch-btn"
+            :data-action="item"
+            :aria-label="label(item, t(item))"
+            @click="openTool(item)"
+          >
+            <SchedulerIcon :icon="icons[item]" :name="item" />
+            <span v-if="!compact">{{ label(item, t(item)) }}</span>
           </button>
           <SchedulerSelect
             v-else-if="item === 'resourceSelect'"

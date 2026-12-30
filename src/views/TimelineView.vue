@@ -10,6 +10,7 @@ import { getEventResourceIds } from '../utils/event'
 import { getPath } from '../utils/helpers'
 import EventChip from './EventChip.vue'
 import SchedulerResourceDelete from '../components/SchedulerResourceDelete.vue'
+import SchedulerResourceHours from '../components/SchedulerResourceHours.vue'
 import SchedulerResourceNote from '../components/SchedulerResourceNote.vue'
 
 const props = defineProps<{ instances: readonly EventInstance[] }>()
@@ -287,6 +288,10 @@ function toggle(name: string) {
                     ctx.i18n.t('unavailable')
                   }}</span>
                 </span>
+                <SchedulerResourceHours
+                  v-if="resCfg.showHours && row.resource"
+                  :resource="row.resource"
+                />
                 <SchedulerResourceNote
                   v-if="resCfg.notes && row.resource"
                   :resource="row.resource"

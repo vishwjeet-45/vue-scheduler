@@ -12,6 +12,7 @@ interface SchedulerResource<TMeta = Record<string, unknown>> {
   group?: string            // grouping (configurable with resources.groupBy)
   parentId?: string
   businessHours?: { daysOfWeek: number[]; startTime: string; endTime: string } | Array<…>
+  maxWeeklyHours?: number   // overrides resources.maxWeeklyHours
   available?: boolean       // false → greyed out, refuses drops and new events
   extendedProps?: TMeta
 }
@@ -60,7 +61,8 @@ resource appear in an **Unassigned** row, and resource columns stay sticky while
 | Filtering & selection | sidebar `resources` section (search, check/uncheck, counts) or `setFilters` / `resource-change` |
 | Resource search | `resources.searchable` |
 | Availability | `available: false` — rendered disabled; drops and selection there are refused |
-| Working hours | `businessHours` per resource — shaded outside working hours in resource views |
+| Working hours | `businessHours` per resource — shaded outside working hours in resource views. `interactions.enforceBusinessHours: true` also refuses events there |
+| Weekly hours | `resources.showHours: true` and `maxWeeklyHours` — booked hours per row / column, red above the limit, plus a warning and `hours-exceeded`. Only loaded events count: with a data provider that is the visible range |
 | Colours | `color` + `eventStyle.colorBy: 'resource'` |
 | Pick one resource | toolbar item `resourceSelect` (`toolbar.layout.end: ['resourceSelect', …]`) |
 | Unassigned events | Leave `resourceId` empty. They get an **Unassigned** row / column; drag them onto a resource to assign, or back to unassign. `resources.unassigned: 'always'` keeps the row / column visible |

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { readFileSync } from 'node:fs'
 
 const errors: string[] = []
 test.beforeEach(async ({ page }) => {
@@ -224,4 +225,74 @@ test('worker demo: searchable worker, no past bookings, unassigned and delete al
   await page.getByRole('alertdialog').getByText('All, including past').click()
   await page.getByRole('alertdialog').locator('[data-action="confirm-delete-all"]').click()
   await expect(page.locator('.log')).toContainText('events-delete')
+})
+
+test('worker demo: example file, import, repeat, single date, export and print', async ({
+  page,
+}, info) => {
+  await page.addInitScript(() => {
+    window.print = () => {
+      ;(window.top as unknown as { printed: string }).printed = document.body.innerText
+    }
+  })
+  await page.goto('/#/workers')
+  const s = scheduler(page)
+  const dialog = page.getByRole('dialog')
+  await s.locator('[data-view="timelineWeek"]').click()
+
+  // The example file imports as it is.
+  await s.locator('[data-action="import"]').click()
+  const [example] = await Promise.all([
+    page.waitForEvent('download'),
+    dialog.locator('[data-action="example-xlsx"]').click(),
+  ])
+  const path = info.outputPath('example.xlsx')
+  await example.saveAs(path)
+  expect(readFileSync(path).subarray(0, 2).toString()).toBe('PK')
+  await dialog.locator('input[type="file"]').setInputFiles(path)
+  await expect(dialog).toContainText('Ready to import: 3')
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/import.png` })
+  await dialog.locator('[data-action="confirm-import"]').click()
+  await expect(s.locator('.vsch-notice')).toContainText('Added: 3')
+  await expect(s.locator('.vsch-notice')).toBeInViewport({ ratio: 1 })
+  await expect(dialog).toHaveCount(0)
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/week.png` })
+  await s.locator('.vsch-notice__close').click()
+
+  // Cancel one date of the repeating example.
+  await s.locator('.vsch-search input').fill('Anna Lee')
+  for (let i = 0; i < 2 && !(await event(page, 'Anna Lee').isVisible()); i++)
+    await s.locator('[data-action="next"]').click()
+  await s.locator('[data-action="next"]').click()
+  await event(page, 'Anna Lee').click()
+  await dialog.locator('[data-action="delete"]').click()
+  await page.getByRole('alertdialog').locator('[data-action="confirm-delete"]').click()
+  await expect(s.locator('[data-vsch-event]')).toHaveCount(0)
+  await s.locator('[data-action="next"]').click()
+  await expect(event(page, 'Anna Lee')).toBeVisible()
+
+  // Repeat form.
+  await event(page, 'Anna Lee').click()
+  await dialog.locator('[data-action="edit"]').click()
+  await dialog.locator('[data-action="edit-series"]').click()
+  await dialog.locator('[data-action="frequency"] button').click()
+  await dialog.getByRole('option', { name: 'month' }).click()
+  await expect(dialog).toContainText('in shorter months')
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/repeat.png` })
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+
+  // Export and print.
+  await s.locator('[data-action="export"]').click()
+  const [csv] = await Promise.all([
+    page.waitForEvent('download'),
+    dialog.locator('[data-action="export-csv"]').click(),
+  ])
+  const csvPath = info.outputPath('export.csv')
+  await csv.saveAs(csvPath)
+  expect(readFileSync(csvPath, 'utf8')).toContain('Anna Lee')
+  await s.locator('[data-action="export"]').click()
+  await dialog.locator('[data-action="print"]').click()
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { printed?: string }).printed))
+    .toContain('Anna Lee')
 })

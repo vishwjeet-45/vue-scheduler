@@ -11,12 +11,20 @@ export type SchedulerEventDisplay =
   'auto' | 'block' | 'list-item' | 'background' | 'inverse-background' | 'none'
 
 /**
- * Simple weekly recurrence. An event with `recurrence` repeats on the given
- * days of week between `startRecur` and `endRecur` (exclusive).
+ * Daily, weekly or monthly repeat between `startRecur` and `endRecur`
+ * (exclusive). Weekly when `frequency` is omitted.
  */
 export interface SchedulerRecurrence {
-  /** Days of week, 0 = Sunday … 6 = Saturday. */
-  daysOfWeek: number[]
+  frequency?: 'daily' | 'weekly' | 'monthly'
+  /** Every `interval` days / weeks / months, counted from `startRecur`. Default `1`. */
+  interval?: number
+  /**
+   * Days of week, 0 = Sunday … 6 = Saturday. Only used by weekly repeats. Monthly
+   * ones use the day of `startRecur` (the last day in shorter months).
+   */
+  daysOfWeek?: number[]
+  /** Cancelled dates (`YYYY-MM-DD`). */
+  exdates?: string[]
   /** Wall-clock start time, e.g. `"09:00"`. Omit for all-day recurrences. */
   startTime?: string
   /** Wall-clock end time, e.g. `"17:30"`. */
@@ -89,7 +97,19 @@ export interface SchedulerDuration {
 }
 
 export type SchedulerChangeSource =
-  'drag' | 'resize' | 'form' | 'api' | 'status' | 'assign' | 'external' | 'duplicate' | 'bulk'
+  | 'drag'
+  | 'resize'
+  | 'form'
+  | 'api'
+  | 'status'
+  | 'assign'
+  | 'external'
+  | 'duplicate'
+  | 'bulk'
+  | 'occurrence'
+  | 'undo'
+  | 'copy'
+  | 'import'
 
 /** Information about the currently displayed view. */
 export interface SchedulerViewInfo {
@@ -141,6 +161,8 @@ export interface SchedulerDateSelectPayload {
 
 export interface SchedulerEventClickPayload {
   event: SchedulerEvent
+  /** Date of the clicked occurrence of a repeating event (`YYYY-MM-DD`). */
+  occurrence?: string
   jsEvent: MouseEvent | KeyboardEvent
   view: SchedulerViewInfo
 }
@@ -167,6 +189,23 @@ export interface SchedulerEventDeletePayload {
 
 /** `upcoming`: events that have not started yet. `all`: past ones as well. */
 export type SchedulerDeleteScope = 'upcoming' | 'all'
+
+/** Result of copying a week or importing a file. */
+export interface SchedulerEventsCreatePayload {
+  events: SchedulerEvent[]
+  /** Number of events or rows left out (clash, past, invalid, already there). */
+  skipped: number
+}
+
+/** A resource has more booked hours in a week than allowed. The change itself is kept. */
+export interface SchedulerHoursExceededPayload {
+  resource: SchedulerResource
+  /** Booked hours of the week. */
+  hours: number
+  limit: number
+  /** First day of the week, `YYYY-MM-DD`. */
+  weekStart: string
+}
 
 /** Result of deleting all events of a resource. */
 export interface SchedulerEventsDeletePayload {

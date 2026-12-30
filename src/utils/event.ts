@@ -16,7 +16,11 @@ export function cloneEvent<T extends SchedulerEvent | SchedulerEventDraft>(event
   if (event.classNames) copy.classNames = [...event.classNames]
   if (event.permissions) copy.permissions = { ...event.permissions }
   if (event.recurrence)
-    copy.recurrence = { ...event.recurrence, daysOfWeek: [...event.recurrence.daysOfWeek] }
+    copy.recurrence = {
+      ...event.recurrence,
+      ...(event.recurrence.daysOfWeek && { daysOfWeek: [...event.recurrence.daysOfWeek] }),
+      ...(event.recurrence.exdates && { exdates: [...event.recurrence.exdates] }),
+    }
   return copy
 }
 

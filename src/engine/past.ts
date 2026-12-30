@@ -5,12 +5,10 @@ import {
   expandRecurrence,
   normalizeSingle,
   parseDay,
+  recurrenceHorizon,
   type EventInstance,
   type NormalizeOptions,
 } from './normalize'
-
-/** Longest stretch searched for the next occurrence: a weekly rule repeats within 7 days. */
-const WEEK = 8
 
 function hasStarted(inst: EventInstance, now: number, today: number): boolean {
   // An all-day event today can still be booked today.
@@ -22,7 +20,8 @@ export function firstInstance(event: SchedulerEvent, o: NormalizeOptions): Event
   if (!event.recurrence) return normalizeSingle(event, o)
   const from = parseDay(event.recurrence.startRecur ?? event.start, o.zone)
   if (from === null) return null
-  return expandRecurrence(event, from, from + WEEK, o).find((i) => i.startDay >= from) ?? null
+  const to = from + recurrenceHorizon(event.recurrence)
+  return expandRecurrence(event, from, to, o).find((i) => i.startDay >= from) ?? null
 }
 
 /** Whether an event (or the first occurrence of a series) starts in the past. */
@@ -84,7 +83,7 @@ export function planResourceDelete(
     if (scope === 'upcoming') {
       if (event.recurrence) {
         const from = Math.max(today, firstInstance(event, o)?.startDay ?? today)
-        const ahead = expandRecurrence(event, from, from + WEEK, o)
+        const ahead = expandRecurrence(event, from, from + recurrenceHorizon(event.recurrence), o)
         if (!ahead.some((i) => !hasStarted(i, now, today))) continue
       } else if (startsInPast(event, now, o)) continue
     }

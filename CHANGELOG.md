@@ -6,12 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.0] — 2026-12-30
+
 ### Added
 
 - `interactions.preventPast`: new events cannot start in the past and events cannot be moved there (form, click,
   range selection, drag, duplicate, external drop). Past time is hatched. Past events can still be edited.
-- Weekly repeat in the built-in form: `recurrence` form field (weekdays and an optional last date). Forms of repeating
-  events always show it. Event details describe the repeat ("Every Mon · 5:00 PM – 7:00 PM").
+- Daily, weekly and monthly repeats, every n days / weeks / months (`recurrence.frequency`, `recurrence.interval`), and
+  cancelled dates (`recurrence.exdates`).
+- Cancel or change a single date of a repeating event, or that date and all later ones; `cancelOccurrence()`.
+- `interactions.undo`: a message with **Undo** after deleting, copying a week or importing; `undo()`.
+- `interactions.enforceBusinessHours`: refuse events outside working hours.
+- Booked hours per resource (`resources.showHours`) and a weekly limit (`resources.maxWeeklyHours`,
+  `resource.maxWeeklyHours`) with a warning and the `hours-exceeded` event.
+- `copyWeek` toolbar item, `copyWeek()`, `interactions.copyEvent` and the `week-copy` event.
+- `import` toolbar item: add events from a CSV or Excel file, with example files and a check of every row;
+  `transfer.extraColumns`, `openImportDialog()` and the `events-import` event.
+- `export` toolbar item: CSV, Excel and print; `exportEvents()` and `print()`.
+- `inactiveStatuses`: cancelled events no longer block time or count as booked hours.
+- Repeat in the built-in form: `recurrence` form field. Forms of repeating events always show it. Event details
+  describe the repeat ("5:00 PM – 7:00 PM · Every Mon").
 - Delete all events of a resource: `resources.bulkDelete` adds a button to each row / column (upcoming only, or all),
   plus `removeResourceEvents(resourceId, { scope })` and the `events-delete` event.
 - Unassigned events: resource day / week views show an **Unassigned** column. Drag between it and a resource to assign
@@ -23,6 +37,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Types: `recurrence.daysOfWeek` is now optional (daily and monthly repeats have none). TypeScript code that reads it
+  must handle `undefined`.
+- `event-click` and `event-dblclick` include `occurrence`, the clicked date of a repeating event.
 - The `resourceSelect` toolbar item, select filters and form selects are no longer native `<select>` elements.
 
 ### Fixed
@@ -30,6 +47,11 @@ All notable changes to this project are documented here. The format follows
 - Unassigned events were invisible in resource day / week views and could not be dragged in timelines.
 - `preventOverlap` ignored the repeats of the event being saved; a series is now checked one year ahead.
 - Editing the time of a repeating event in the built-in form had no effect.
+
+## [1.1.3] — 2026-12-30
+
+### Fixed
+
 - Time labels in the week, day and resource views were cut off on phones ("0:00 AM" instead of "10:00 AM"). The
   mobile time column is now 56px wide and its labels use a 10px font.
 

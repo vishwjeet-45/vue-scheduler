@@ -78,6 +78,8 @@ const state = reactive({
   resourceId: '',
   color: '',
   repeat: false,
+  frequency: 'weekly' as 'daily' | 'weekly' | 'monthly',
+  interval: 1,
   days: [] as number[],
   until: '',
 })
@@ -102,6 +104,8 @@ function load() {
   const end = toInputValue(d.end ?? null, allDay)
   state.end = allDay && end ? addDaysToDateString(end, -1) : end
   state.repeat = Boolean(r)
+  state.frequency = r?.frequency ?? 'weekly'
+  state.interval = r?.interval ?? 1
   state.days = [...(r?.daysOfWeek ?? [])]
   state.until = r?.endRecur ? addDaysToDateString(toInputValue(r.endRecur, true), -1) : ''
   if (r) {
@@ -166,6 +170,12 @@ function toggleRepeat(on: boolean) {
   if (on && !state.days.length && day !== null) state.days = [dowOf(day)]
 }
 
+const frequencies = computed(() => [
+  { value: 'daily', label: t('repeatDays') },
+  { value: 'weekly', label: t('repeatWeeks') },
+  { value: 'monthly', label: t('repeatMonths') },
+])
+
 const none = computed(() => ({ value: '', label: t('noneOption') }))
 const statusOptions = computed(() => [none.value, ...props.statuses])
 const categoryOptions = computed(() => [none.value, ...props.categories])
@@ -227,7 +237,10 @@ function buildDraft(): SchedulerEventDraft {
   if (has('recurrence')) {
     draft.recurrence = state.repeat
       ? {
-          daysOfWeek: [...state.days],
+          frequency: state.frequency,
+          interval: Math.max(1, Math.floor(Number(state.interval) || 1)),
+          daysOfWeek: state.frequency === 'weekly' ? [...state.days] : [],
+          exdates: base.recurrence?.exdates,
           startRecur: state.start.slice(0, 10),
           endRecur: state.until ? addDaysToDateString(state.until, 1) : undefined,
           startTime: state.allDay ? undefined : state.start.slice(11, 16),
@@ -245,7 +258,8 @@ function submit() {
   const errors = validateEventDraft(check, props.form, messages.value)
   if (draft.recurrence) {
     if (!state.start) errors.start ??= [t('required')]
-    if (!state.days.length) (errors.recurrence ??= []).push(t('required'))
+    if (state.frequency === 'weekly' && !state.days.length)
+      (errors.recurrence ??= []).push(t('required'))
     if (state.until && state.until < state.start.slice(0, 10))
       (errors.recurrence ??= []).push(t('endBeforeStart'))
     const [date, time] = state.start.split('T')
@@ -362,7 +376,34 @@ const startType = computed(() => (state.allDay ? 'date' : 'datetime-local'))
           <span>{{ t('fieldRecurrence') }}</span>
         </label>
         <template v-if="state.repeat">
-          <div class="vsch-repeat__days" role="group" :aria-label="t('repeatOn')">
+          <div class="vsch-repeat__every">
+            <label class="vsch-label" :for="fieldId('interval')">{{ t('repeatEvery') }}</label>
+            <input
+              :id="fieldId('interval')"
+              v-model="state.interval"
+              class="vsch-input"
+              type="number"
+              min="1"
+              max="99"
+            />
+            <SchedulerSelect
+              :model-value="state.frequency"
+              data-action="frequency"
+              @update:model-value="state.frequency = $event as typeof state.frequency"
+              :options="frequencies"
+              :label="t('repeatEvery')"
+              :searchable="false"
+            />
+          </div>
+          <p v-if="state.frequency === 'monthly' && state.start" class="vsch-repeat__hint">
+            {{ t('repeatMonthlyHint', { day: Number(state.start.slice(8, 10)) }) }}
+          </p>
+          <div
+            v-if="state.frequency === 'weekly'"
+            class="vsch-repeat__days"
+            role="group"
+            :aria-label="t('repeatOn')"
+          >
             <button
               v-for="(d, i) in weekdays"
               :id="i === 0 ? fieldId('recurrence') : undefined"

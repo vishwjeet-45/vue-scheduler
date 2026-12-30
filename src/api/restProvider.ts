@@ -105,7 +105,9 @@ const KNOWN_RESOURCE_KEYS = new Set<string>([
   'group',
   'parentId',
   'businessHours',
+  'maxWeeklyHours',
   'available',
+  'note',
   'extendedProps',
 ])
 

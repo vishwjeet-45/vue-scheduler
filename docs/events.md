@@ -33,7 +33,7 @@ interface SchedulerEvent<TMeta = Record<string, unknown>> {
   overlap?: boolean            // false → nothing may overlap this event
   permissions?: Partial<Record<'view'|'create'|'update'|'delete'|'duplicate'|'drag'|'resize'|'select', boolean>>
 
-  recurrence?: { daysOfWeek: number[]; startTime?: string; endTime?: string; startRecur?: string; endRecur?: string }
+  recurrence?: SchedulerRecurrence   // see “Recurring events”
   extendedProps?: TMeta        // your own data — never dropped
 }
 ```
@@ -98,12 +98,59 @@ Set `interactions.builtInDialogs: false` to suppress all built-in dialogs and dr
 }
 ```
 
+| Field | Meaning |
+| --- | --- |
+| `frequency` | `'daily'`, `'weekly'` (default) or `'monthly'` |
+| `interval` | Every n days / weeks / months, counted from `startRecur` (default `1`) |
+| `daysOfWeek` | Weekly only: 0 = Sunday … 6 = Saturday |
+| `startTime` / `endTime` | Wall-clock times |
+| `startRecur` / `endRecur` | First date (inclusive) / end date (exclusive) |
+| `exdates` | Cancelled dates, `['2027-01-11']` |
+
+- Monthly repeats use the day of `startRecur`, and the last day in months that are shorter.
 - Occurrences are expanded per visible range and keyed `id@YYYY-MM-DD`.
 - `endTime` earlier than `startTime` means the occurrence ends the next day.
 - Without `startTime` occurrences are all-day.
-- Add `'recurrence'` to `eventForm.fields` to let users set up a weekly repeat in the built-in form.
+- Add `'recurrence'` to `eventForm.fields` to let users set up a repeat in the built-in form.
+- **One date only:** deleting an occurrence asks for *only this date*, *this and later dates* or the *whole series*;
+  editing asks for only this date or the whole series. Cancelling adds the date to `exdates`. Changing one date also
+  creates a separate event for it, so a backend receives an update of the series and a create. Imperative:
+  `cancelOccurrence(id, 'YYYY-MM-DD', 'one' | 'following')`.
+- With a custom `eventDetails` slot, its `edit` / `remove` functions ask the same questions.
 - Dragging/resizing a single occurrence is disabled (the series would change); edit the series through the form
   or your own UI.
+
+## Copy a week
+
+Add `copyWeek` to the toolbar, or call `copyWeek(date)`. It copies the events that match the current filters from the
+displayed week to the week of `date`. Repeating events, background events and `inactiveStatuses` are left out. Events
+that are already there, or that `preventPast`, `preventOverlap` or `enforceBusinessHours` refuse, are skipped and
+counted. With a data provider the button only shows while the full week is loaded.
+
+## Import, export and print
+
+Add `import` and `export` to the toolbar:
+
+```ts
+config: {
+  toolbar: { layout: { end: ['copyWeek', 'import', 'export', 'create'] } },
+  transfer: { fileName: 'shifts', extraColumns: [{ field: 'phone', label: 'Phone', example: '0400 000 000' }] },
+}
+```
+
+- **Import** reads `.csv` and `.xlsx` (not the old `.xls`), up to 2,000 rows and 5 MB. The dialog offers an example
+  file in both formats, lists every row that cannot be imported with the reason, and imports the rest. It adds events;
+  resources must already exist and are matched by title or id.
+- Columns: Title, Assigned to, Date, Start, End, Status, Category, Location, Description, Repeat, Repeat until. English
+  names always work, also Participant / Client and Worker / Staff. Rows without a name go to the resource chosen in the
+  dialog. Rows without a start time are all-day.
+- Dates: `YYYY-MM-DD`, day first (`31/12/2026`), or Excel dates. Times: `17:00`, `5:00 pm`, or Excel times. An end
+  before the start is the next day.
+- Repeat: Daily, Weekly, Fortnightly or Monthly.
+- **Export** writes the displayed events (after filters) to CSV or Excel, or prints them as a table. Every occurrence of
+  a repeating event is a row of its own.
+
+`parseCsv`, `toCsv`, `readXlsx` and `writeXlsx` are exported for your own files.
 
 ## Dates and timezones
 

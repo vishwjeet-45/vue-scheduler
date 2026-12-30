@@ -13,7 +13,7 @@ const { entries, log } = useLog()
 <template>
   <DemoShell
     title="Worker scheduling"
-    description="Per-worker columns and rows with individual working hours (shaded outside), an Unassigned column to plan shifts without a worker, weekly repeats, a button that deletes all shifts of a worker, no bookings in the past, availability (Liam is unavailable — drops are refused), worker colours, grouping, search and selection in the sidebar."
+    description="Per-worker columns and rows with individual working hours (shaded outside), an Unassigned column to plan shifts without a worker, daily / weekly / monthly repeats, booked hours with a weekly limit, week copy, import and export (CSV, Excel, print), undo, a button that deletes all shifts of a worker, no bookings in the past, availability (Liam is unavailable — drops are refused), worker colours, grouping, search and selection in the sidebar."
   >
     <Scheduler
       v-model:events="events"
@@ -24,12 +24,20 @@ const { entries, log } = useLog()
       default-view="resourceDay"
       :config="{
         sidebar: { show: true, sections: ['miniCalendar', 'resources', 'legend'] },
-        interactions: { preventPast: true },
+        interactions: { preventPast: true, undo: true },
+        inactiveStatuses: ['cancelled'],
+        toolbar: {
+          layout: {
+            start: ['sidebarToggle', 'prev', 'next', 'today', 'title'],
+            center: [],
+            end: ['search', 'viewSwitcher', 'copyWeek', 'import', 'export', 'create'],
+          },
+        },
         eventForm: {
           fields: ['title', 'start', 'end', 'recurrence', 'resource', 'status', 'description'],
           required: ['start'],
         },
-        resources: { unassigned: 'always', bulkDelete: true },
+        resources: { unassigned: 'always', bulkDelete: true, showHours: true, maxWeeklyHours: 28 },
         calendar: { slotMinTime: '06:00:00', slotMaxTime: '22:00:00' },
         eventStyle: { colorBy: 'status' },
       }"

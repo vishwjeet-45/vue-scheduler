@@ -60,6 +60,11 @@ const { scheduler, next, changeView, addEvent } = useScheduler()
 | `duplicateEvent(id)` | `Promise<SchedulerEvent \| null>` | Duplicate with a new id |
 | `assignResource(eventId, resourceId)` | `Promise<SchedulerEvent \| null>` | Re-assign; `null` unassigns |
 | `removeResourceEvents(resourceId, { scope })` | `Promise<SchedulerEventsDeletePayload \| null>` | Delete all events of a resource without asking; `scope`: `'upcoming'` (default) or `'all'` |
+| `cancelOccurrence(id, date, scope?)` | `Promise<boolean>` | Cancel one date of a repeating event (`'one'`, default) or that date and all later ones (`'following'`) |
+| `undo()` | `Promise<boolean>` | Undo the last delete, week copy or import while its message is shown (`interactions.undo`) |
+| `copyWeek(date)` | `Promise<SchedulerEventsCreatePayload \| null>` | Copy the displayed week to the week of `date` |
+| `exportEvents('csv' \| 'xlsx')` / `print()` | `void` | Export or print the displayed events |
+| `openImportDialog()` | `void` | Open the import dialog |
 | `updateEventStatus(eventId, status)` | `Promise<SchedulerEvent \| null>` | Change status |
 | `refetchEvents()` | `Promise<void>` | Reload the visible range |
 | `getResources()` | `SchedulerResource[]` | Resources in state |
@@ -106,7 +111,7 @@ All are exported and registered by the plugin; they work standalone (labels fall
 
 ## Utilities
 
-`cloneEvent`, `mergeEvent`, `duplicateEvent`, `getEventField`, `getEventResourceIds`, `readableTextColor`,
+`parseCsv`, `toCsv`, `readXlsx`, `writeXlsx`, `cloneEvent`, `mergeEvent`, `duplicateEvent`, `getEventField`, `getEventResourceIds`, `readableTextColor`,
 `validateConfig`, `validateEvent`, `validateEventDraft`, `findDuplicateIds`, `toInputValue`, `formatDateTime`,
 `isValidTimeZone`, `parseIso`, `createDefaultConfig`, `registerLocale`, `getLocale`, `getRegisteredLocales`,
 `resolveMessages`, `en`, `enAu`, `hi`, `createCalendarEngine`, `createZone`, `resolveViewName`,

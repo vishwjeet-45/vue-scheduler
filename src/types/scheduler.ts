@@ -7,6 +7,7 @@ import type {
   SchedulerEvent,
   SchedulerEventDisplay,
   SchedulerEventDraft,
+  SchedulerEventsCreatePayload,
   SchedulerEventsDeletePayload,
   SchedulerPermissionMap,
 } from './events'
@@ -84,6 +85,9 @@ export type SchedulerBuiltinToolbarItem =
   | 'sidebarToggle'
   | 'refresh'
   | 'resourceSelect'
+  | 'copyWeek'
+  | 'import'
+  | 'export'
 
 /** Built-in item or the name of a custom item rendered via the `toolbar-item-<name>` slot. */
 export type SchedulerToolbarItem = SchedulerBuiltinToolbarItem | (string & {})
@@ -111,7 +115,17 @@ export interface SchedulerToolbarConfig {
   labels: Partial<Record<SchedulerBuiltinToolbarItem, string>>
   icons: Partial<
     Record<
-      'prev' | 'next' | 'today' | 'search' | 'filters' | 'create' | 'sidebarToggle' | 'refresh',
+      | 'prev'
+      | 'next'
+      | 'today'
+      | 'search'
+      | 'filters'
+      | 'create'
+      | 'sidebarToggle'
+      | 'refresh'
+      | 'copyWeek'
+      | 'import'
+      | 'export',
       SchedulerIcon
     >
   >
@@ -231,6 +245,15 @@ export interface SchedulerInteractionsConfig {
    * (form, click, select, drag, resize, duplicate, external drop). Default `false`.
    */
   preventPast: boolean
+  /**
+   * Refuse events outside the working hours (`businessHours` of the resource, otherwise
+   * `calendar.businessHours`). Default `false`.
+   */
+  enforceBusinessHours: boolean
+  /** Offer **Undo** for a few seconds after deleting, copying a week or importing. Default `false`. */
+  undo: boolean
+  /** Adjust or skip (`null`) each event copied to another week, e.g. to reset its status. */
+  copyEvent?: (copy: SchedulerEvent, original: SchedulerEvent) => SchedulerEvent | null
   /** Built-in gesture that opens the create dialog. */
   createOn: 'select' | 'dateClick' | 'both' | 'none'
   eventClickAction: 'details' | 'edit' | 'none'
@@ -251,8 +274,22 @@ export type SchedulerFormField =
   | 'category'
   | 'resource'
   | 'color'
-  /** Weekly repeat: weekdays and an optional last date. */
+  /** Daily, weekly or monthly repeat with an optional last date. */
   | 'recurrence'
+
+/** Extra import / export column, stored in `extendedProps[field]`. */
+export interface SchedulerExtraColumn {
+  field: string
+  label: string
+  /** Value shown in the example file. */
+  example?: string
+}
+
+export interface SchedulerTransferConfig {
+  /** File name without extension. */
+  fileName: string
+  extraColumns: SchedulerExtraColumn[]
+}
 
 /** Option of `SchedulerSelect`. */
 export interface SchedulerSelectOption {
@@ -310,6 +347,10 @@ export interface SchedulerResourceConfig {
    * such events, `always` keeps it as a place to create or drop unassigned events.
    */
   unassigned: 'auto' | 'always' | 'never'
+  /** Show the booked hours of the week on each resource row / column. Default `false`. */
+  showHours: boolean
+  /** Warn when a resource has more booked hours in a week. Per resource: `maxWeeklyHours`. */
+  maxWeeklyHours?: number
   /** Button on each resource row / column that deletes all its events. Default `false`. */
   bulkDelete: boolean
   /** Let users write a note on each resource row / column (shown on hover). Default `false`. */
@@ -335,6 +376,13 @@ export interface SchedulerResolvedConfig {
   responsive: SchedulerResponsiveConfig
   resources: SchedulerResourceConfig
   api: SchedulerApiOptions
+  /** Import and export files. */
+  transfer: SchedulerTransferConfig
+  /**
+   * Statuses of events that no longer take up time, e.g. `['cancelled']`. They do not block
+   * other events, do not count as booked hours and are not copied to another week.
+   */
+  inactiveStatuses: string[]
   /**
    * Fields matched by the search box. Paths may point into `extendedProps`;
    * `resource` matches the titles of the assigned resources.
@@ -391,6 +439,17 @@ export interface SchedulerExpose {
     event: Partial<SchedulerEvent> & Pick<SchedulerEvent, 'id'>,
   ): Promise<SchedulerEvent | null>
   removeEvent(id: string): Promise<boolean>
+  /** Cancel one date of a repeating event, or that date and all later ones. */
+  cancelOccurrence(id: string, date: string, scope?: 'one' | 'following'): Promise<boolean>
+  /** Undo the last deletion, week copy or import. */
+  undo(): Promise<boolean>
+  /** Copy the events of the displayed week to the week containing `date`. */
+  copyWeek(date: string): Promise<SchedulerEventsCreatePayload | null>
+  /** Download the visible events. */
+  exportEvents(format: 'csv' | 'xlsx'): void
+  /** Print the visible events as a list. */
+  print(): void
+  openImportDialog(): void
   duplicateEvent(id: string): Promise<SchedulerEvent | null>
   /** Assign or re-assign an event; `null` leaves it unassigned. */
   assignResource(eventId: string, resourceId: string | null): Promise<SchedulerEvent | null>
