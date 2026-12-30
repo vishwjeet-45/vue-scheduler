@@ -341,8 +341,13 @@
 
 /* ---------- Responsive ---------- */
 .vsch--bp-mobile {
-  --scheduler-gutter-width: 48px;
+  /* Wide enough for "10:00 AM" / "12:00 PM" at the smaller label size. */
+  --scheduler-gutter-width: 56px;
   --scheduler-event-font-size: 11px;
+}
+.vsch--bp-mobile .vsch-tg__label {
+  inset-inline-end: 4px;
+  font-size: 10px;
 }
 .vsch--bp-mobile .vsch-toolbar {
   padding: 8px 10px;

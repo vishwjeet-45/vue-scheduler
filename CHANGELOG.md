@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Time labels in the week, day and resource views were cut off on phones ("0:00 AM" instead of "10:00 AM"). The
+  mobile time column is now 56px wide and its labels use a 10px font.
+
+## [1.1.2] — 2026-12-30
+
+### Changed
+
+- `package.json`: the homepage now points to the docs site (https://www.vishwjeet.in/vue-scheduler), and more
+  keywords were added.
+- Playground: the badge shows the package version and links to the docs site.
+
 ## [1.1.1] — 2026-12-28
 
 ### Changed
