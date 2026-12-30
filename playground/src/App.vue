@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, type Component } from 'vue'
+import { version } from '../../package.json'
 
 interface Demo {
   path: string
@@ -161,8 +162,9 @@ const navOpen = ref(false)
       <a class="pg__brand" href="#/basic">
         <span class="pg__logo" aria-hidden="true">◧</span>
         <span>vue-scheduler</span>
-        <span class="pg__tag">v1.0 · zero dependencies</span>
+        <span class="pg__tag">v{{ version }} · zero dependencies</span>
       </a>
+      <a class="pg__docs" href="https://www.vishwjeet.in/vue-scheduler">Docs &amp; guides</a>
     </header>
     <div class="pg__layout">
       <nav class="pg__nav" :class="{ 'is-open': navOpen }" aria-label="Demos">

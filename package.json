@@ -10,7 +10,12 @@
     "resource-scheduling",
     "timeline",
     "events",
-    "drag-and-drop"
+    "drag-and-drop",
+    "resource-timeline",
+    "vue-component",
+    "event-calendar",
+    "booking",
+    "typescript"
   ],
   "license": "MIT",
   "type": "module",
@@ -85,7 +90,7 @@
     "type": "git",
     "url": "git+https://github.com/vishwjeet-45/vue-scheduler.git"
   },
-  "homepage": "https://github.com/vishwjeet-45/vue-scheduler#readme",
+  "homepage": "https://www.vishwjeet.in/vue-scheduler",
   "bugs": {
     "url": "https://github.com/vishwjeet-45/vue-scheduler/issues"
   }
